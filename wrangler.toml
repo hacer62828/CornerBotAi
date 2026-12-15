@@ -1,0 +1,6 @@
+name = "cornerbot-ai-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-15"
+
+[ai]
+binding = "AI"
