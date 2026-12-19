@@ -96,20 +96,39 @@ async function createBlenderJob(request, env) {
   let existing = null;
   if (body.projectId) existing = await env.BLENDER_KV.get("projects/" + projectId + "/scene.json", "json");
   let plan;
-  try {
-    const result = await env.AI.run(MODEL_ID, {
-      messages: [
-        { role: "system", content: SCENE_PROMPT },
-        { role: "user", content: JSON.stringify({ request: prompt, existing_scene: existing, instruction: existing ? "Edit the existing model and return the complete updated scene." : "Create a new model." }) }
-      ],
-      max_tokens: 4096,
-      temperature: 0.25
-    });
-    plan = validateScene(parseSceneJson(result.response || result.output_text || ""));
-    plan.request = prompt;
-  } catch (error) {
-    console.error("Blender scene planning failed; refusing to create a fake low-quality fallback", error);
-    return json({ error: { message: "Corner Bot could not create a detailed scene plan. No placeholder model was generated. Try a more specific description or retry." } }, 422);
+  const isVehicleRequest = /\\b(car|mustang|vehicle|automobile|coupe|sports car|truck)\\b/i.test(prompt);
+  if (isVehicleRequest && !existing) {
+    // Vehicle geometry is generated directly by Blender's dedicated curved-body builder.
+    // Do not make a small language model invent dozens of primitive objects first.
+    plan = {
+      title: prompt.slice(0, 100),
+      description: "Procedurally generated detailed vehicle using curved Blender geometry.",
+      objects: [{
+        type: "cube", name: "Vehicle builder trigger",
+        location: [0, 0, 0], rotation_degrees: [0, 0, 0], scale: [1, 1, 1],
+        bevel: 0, material: { color: [0.8, 0.1, 0.05, 1], metallic: 0.5, roughness: 0.25 }
+      }],
+      camera: { location: [7, -9, 5], target: [0, 0, 0.8] },
+      background_color: [0.018, 0.022, 0.03, 1],
+      ground: true,
+      request: prompt
+    };
+  } else {
+    try {
+      const result = await env.AI.run(MODEL_ID, {
+        messages: [
+          { role: "system", content: SCENE_PROMPT },
+          { role: "user", content: JSON.stringify({ request: prompt, existing_scene: existing, instruction: existing ? "Edit the existing model and return the complete updated scene." : "Create a new model." }) }
+        ],
+        max_tokens: 4096,
+        temperature: 0.25
+      });
+      plan = validateScene(parseSceneJson(result.response || result.output_text || ""));
+      plan.request = prompt;
+    } catch (error) {
+      console.error("Blender scene planning failed; refusing to create a fake low-quality fallback", error);
+      return json({ error: { message: "Corner Bot could not create a detailed scene plan. No placeholder model was generated. Try a more specific description or retry." } }, 422);
+    }
   }
   const jobId = crypto.randomUUID();
   const job = {
