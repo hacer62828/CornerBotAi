@@ -19,6 +19,7 @@ const BLENDER_WORKFLOW = "blender-render.yml";
 const MAX_PROMPT_CHARS = 1600;
 const MAX_BLEND_BYTES = 24 * 1024 * 1024;
 const MAX_PNG_BYTES = 8 * 1024 * 1024;
+const MAX_GLTF_BYTES = 24 * 1024 * 1024;
 const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SCENE_PROMPT = "You are an expert 3D artist. The user may give a very short description such as car, house, tree, chair, or red cube. NEVER reject a prompt for being simple or missing details. Infer sensible proportions, colors, materials, and recognizable details. Return ONLY valid JSON with this exact shape: {title:string,description:string,objects:[{type:cube|cylinder|sphere|cone|torus|plane|text,name:string,location:[x,y,z],rotation_degrees:[x,y,z],scale:[x,y,z],bevel:number,material:{color:[r,g,b,a],metallic:number,roughness:number},text?:string}],camera:{location:[x,y,z],target:[x,y,z]},background_color:[r,g,b,a],ground:boolean}. Use 1-30 objects and only listed types. Every object must include every required field and material. Vectors contain exactly 3 finite numbers. Scale is positive and <=100. Colors and metallic/roughness are 0..1. Bevel is 0..0.5. For cars include body, cabin, four wheels, windows and lights. For houses include walls, roof, door and windows. For trees include trunk and foliage. For other requests create a recognizable approximation from primitives. Set ground=true and frame the whole model with the camera. If an existing scene is supplied, preserve its design and apply the edit. Do not ask questions; make reasonable choices.";
 function modelPage() {
@@ -150,12 +151,14 @@ async function publicJob(request, env, jobId) {
 async function projectAsset(request, env, projectId, asset) {
   if (!validProjectId(projectId)) return json({ error: { message: "Invalid project ID" } }, 400);
   const isPreview = asset === "preview";
-  const bytes = await env.BLENDER_KV.get("projects/" + projectId + (isPreview ? "/preview.png" : "/project.blend"), "arrayBuffer");
+  const isGltf = asset === "gltf";
+  const key = "projects/" + projectId + (isPreview ? "/preview.png" : isGltf ? "/model.glb" : "/project.blend");
+  const bytes = await env.BLENDER_KV.get(key, "arrayBuffer");
   if (!bytes) return json({ error: { message: "Project file not found" } }, 404);
   const headers = new Headers(corsHeaders);
-  headers.set("content-type", isPreview ? "image/png" : "application/octet-stream");
+  headers.set("content-type", isPreview ? "image/png" : isGltf ? "model/gltf-binary" : "application/octet-stream");
   headers.set("cache-control", "private, max-age=60");
-  if (!isPreview) headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"');
+  if (asset === "blend") headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"');
   return new Response(bytes, { headers });
 }
 async function internalScene(request, env, jobId) {
@@ -176,15 +179,18 @@ async function internalResult(request, env, jobId) {
   try {
     const png = decodeB64(body.previewPngBase64, MAX_PNG_BYTES);
     const blend = decodeB64(body.blendFileBase64, MAX_BLEND_BYTES);
+    const gltf = decodeB64(body.glbFileBase64, MAX_GLTF_BYTES);
     const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
     if (!pngSignature.every((n, i) => png[i] === n)) throw new Error("Preview is not a PNG");
     if (blend.length < 16) throw new Error("Blender project file is empty or incomplete");
+    if (gltf.length < 12 || String.fromCharCode(...gltf.slice(0, 4)) !== "glTF") throw new Error("3D preview file is not a valid GLB");
     const scene = await env.BLENDER_KV.get("scenes/" + jobId);
     if (!scene) throw new Error("Saved scene plan is missing");
     const prefix = "projects/" + job.projectId + "/";
     await Promise.all([
       env.BLENDER_KV.put(prefix + "preview.png", png, { expirationTtl: 60 * 60 * 24 * 30 }),
       env.BLENDER_KV.put(prefix + "project.blend", blend, { expirationTtl: 60 * 60 * 24 * 30 }),
+      env.BLENDER_KV.put(prefix + "model.glb", gltf, { expirationTtl: 60 * 60 * 24 * 30 }),
       env.BLENDER_KV.put(prefix + "scene.json", scene, { expirationTtl: 60 * 60 * 24 * 30 })
     ]);
     await writeJob(env, { ...job, status: "complete", completedAt: new Date().toISOString() });
