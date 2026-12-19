@@ -191,41 +191,46 @@ async function findCommonsReferences(prompt) {
 }
 
 async function findCommonsPhotoCollection(prompt) {
-  const clean = prompt.replace(/\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\b/gi, " ").replace(/\s+/g," ").trim() || prompt;
-  const terms = clean.replace(/\b(2009|2010|2011|2012|2013|2014|2015|2016|2017|2018|2019|2020|2021|2022|2023|2024|2025|2026)\b/g,"").trim();
+  const clean = prompt.replace(/\\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\\b/gi, " ").replace(/\\s+/g," ").trim() || prompt;
+  const terms = clean.replace(/\\b(19|20)\\d{2}\\b/g,"").trim();
   const base = terms || clean;
-  const searches = [
-    {view:"Exterior · front",q:base+" front"},
-    {view:"Exterior · side",q:base+" side"},
-    {view:"Exterior · rear",q:base+" rear"},
-    {view:"Interior · overview",q:base+" interior"},
-    {view:"Interior · dashboard",q:base+" dashboard"},
-    {view:"Interior · cabin",q:base+" cockpit"}
+  const normalized = base.replace(/\\bTT\\b/gi,"").replace(/\\bSSC\\b/gi,"").replace(/\\s+/g," ").trim();
+  const variants = [...new Set([base, normalized, base.replace(/\\bTT\\b/gi,"").trim(), base.replace(/\\bSSC\\b/gi,"").trim(), "SSC Aero", "SSC Ultimate Aero", "Ultimate Aero"].filter(Boolean))];
+  const views = [
+    {view:"Exterior · front",kind:"exterior",suffix:"front"},
+    {view:"Exterior · side",kind:"exterior",suffix:"side"},
+    {view:"Exterior · rear",kind:"exterior",suffix:"rear"},
+    {view:"Interior · overview",kind:"interior",suffix:"interior"},
+    {view:"Interior · dashboard",kind:"interior",suffix:"dashboard"},
+    {view:"Interior · cabin",kind:"interior",suffix:"cockpit"}
   ];
   const found=[],seen=new Set();
-  for(const item of searches) {
-    const queries=[item.q, base, base.replace(/\\bTT\\b/gi,""), base.replace(/\\bSSC\\b/gi,"").trim()];
-    for(const query of queries) {
+  const allowedLicense = value => /^(CC0|CC BY|CC BY-SA|CC BY-NC|CC BY-ND|Public domain|PD)/i.test(String(value||"").trim());
+  for (const item of views) {
+    const queries = [...new Set([...variants.map(v=>v+" "+item.suffix), ...variants])];
+    for (const query of queries) {
       try {
         const url=new URL("https://commons.wikimedia.org/w/api.php");
-        url.search=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"6",gsrlimit:"20",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"1400",format:"json"}).toString();
+        url.search=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"6",gsrlimit:"30",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"1400",format:"json",origin:"*"}).toString();
         const response=await fetch(url,{headers:{"User-Agent":"CornerBotAI/1.0 (photo collection; https://github.com/hacer62828/CornerBotAi)"}});
         if(!response.ok) { console.warn("Commons returned",response.status,"for",query); continue; }
         const data=await response.json();
         const pages=Object.values(data.query?.pages||{}).sort((a,b)=>(a.index??999)-(b.index??999));
         for(const page of pages) {
-          const info=page.imageinfo?.[0]; const title=page.title||"";
+          const info=page.imageinfo?.[0], title=page.title||"";
           if(!info?.url||seen.has(title))continue;
+          const meta=info.extmetadata||{};
+          const license=String(meta.LicenseShortName?.value||"").replace(/<[^>]*>/g,"").trim();
+          if(!allowedLicense(license))continue;
           const mime=info.mime||info.thumbmime||"";
           if(!mime.startsWith("image/"))continue;
-          const meta=info.extmetadata||{};
-          const description=String(meta.ImageDescription?.value||meta.ObjectName?.value||"").replace(/<[^>]*>/g,"").toLowerCase();
+          const description=String(meta.ImageDescription?.value||meta.ObjectName?.value||"").replace(/<[^>]*>/g," ").toLowerCase();
           const lower=(title+" "+description).toLowerCase();
           const isInterior=/interior|dashboard|cockpit|cabin|seat|steering/.test(lower);
-          const wantsInterior=item.view.startsWith("Interior");
-          if(wantsInterior!==isInterior && (wantsInterior || /interior|dashboard|cockpit/.test(lower))) continue;
+          if(item.kind==="interior"&&!isInterior)continue;
+          if(item.kind==="exterior"&&isInterior)continue;
           seen.add(title);
-          found.push({title:title.replace(/^File:/,""),imageUrl:info.thumburl||info.url,pageUrl:info.descriptionurl||("https://commons.wikimedia.org/wiki/"+encodeURIComponent(title.replace(/ /g,"_"))),view:item.view,license:(meta.LicenseShortName?.value||"See source page").replace(/<[^>]*>/g,"").slice(0,100),author:(meta.Artist?.value||"Unknown").replace(/<[^>]*>/g,"").slice(0,160)});
+          found.push({title:title.replace(/^File:/,""),imageUrl:info.thumburl||info.url,pageUrl:info.descriptionurl||("https://commons.wikimedia.org/wiki/"+encodeURIComponent(title.replace(/ /g,"_"))),view:item.view,license:license.slice(0,100),author:String(meta.Artist?.value||"Unknown").replace(/<[^>]*>/g,"").slice(0,160)});
           break;
         }
         if(found.some(x=>x.view===item.view))break;
