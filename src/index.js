@@ -30,19 +30,17 @@ function validProjectId(value) {
 }
 function extractModelText(value, depth = 0) {
   if (typeof value === "string") return value;
-  if (!value || typeof value !== "object" || depth > 6) return "";
-  const preferred = ["response", "output_text", "generated_text", "text", "content", "completion", "answer"];
-  for (const key of preferred) {
-    const found = extractModelText(value[key], depth + 1);
-    if (found.trim()) return found;
-  }
+  if (!value || typeof value !== "object" || depth > 8) return "";
   if (Array.isArray(value)) {
-    const parts = value.map(item => extractModelText(item, depth + 1)).filter(part => part.trim());
-    if (parts.length) return parts.join("\n");
+    return value.map(item => extractModelText(item, depth + 1)).filter(part => part.trim()).join("\\n");
   }
-  for (const [key, child] of Object.entries(value)) {
-    if (preferred.includes(key)) continue;
-    const found = extractModelText(child, depth + 1);
+  // Workers AI chat.completion responses place generated text at
+  // choices[0].message.content. Never walk arbitrary metadata such as id,
+  // model, timestamps, or request identifiers.
+  const preferred = ["response", "output_text", "generated_text", "text", "content", "completion", "answer", "choices", "message", "result"];
+  for (const key of preferred) {
+    if (!(key in value)) continue;
+    const found = extractModelText(value[key], depth + 1);
     if (found.trim()) return found;
   }
   return "";
@@ -205,6 +203,8 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     ],
     max_tokens: 6000,
     temperature: 0.15,
+    chat_template_kwargs: { enable_thinking: false },
+    response_format: { type: "json_object" },
   });
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible)\b/i.test(prompt);
   let plan;
@@ -219,6 +219,7 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       ],
       max_tokens: 6000,
       temperature: 0,
+      chat_template_kwargs: { enable_thinking: false },
       response_format: { type: "json_object" }
     });
     plan = validateScene(parseSceneJson(retry), isVehicleRequest);
