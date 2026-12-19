@@ -199,7 +199,6 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     ],
     max_tokens: 6000,
     temperature: 0.15,
-    response_format: { type: "json_object" }
   });
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible)\b/i.test(prompt);
   let plan;
