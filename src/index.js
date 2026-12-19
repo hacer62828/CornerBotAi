@@ -238,7 +238,28 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       chat_template_kwargs: { enable_thinking: false },
       response_format: { type: "json_object" }
     });
-    plan = validateScene(parseSceneJson(retry), isVehicleRequest);
+    try {
+      plan = validateScene(parseSceneJson(retry), isVehicleRequest);
+    } catch (retryError) {
+      console.warn("Text-only scene retry was malformed; requesting a compact JSON repair:", retryError);
+      const repair = await env.AI.run(REFERENCE_VISION_MODEL, {
+        messages: [
+          {
+            role: "system",
+            content: SCENE_PROMPT + "\\nReturn a compact, complete, syntactically valid JSON scene plan. Keep city scenes to 12-20 objects and short object names. Every array and object must be closed. Do not include markdown, comments, trailing commas, or explanations. Output valid JSON only."
+          },
+          {
+            role: "user",
+            content: "Create a valid scene plan for this request: " + prompt + "\\nThe previous response was malformed. Ignore it and produce a fresh compact plan. Existing scene: " + JSON.stringify(existing || null)
+          }
+        ],
+        max_tokens: 6000,
+        temperature: 0,
+        chat_template_kwargs: { enable_thinking: false },
+        response_format: { type: "json_object" }
+      });
+      plan = validateScene(parseSceneJson(repair), isVehicleRequest);
+    }
   }
   if (isVehicleRequest && !plan.vehicle_profile) {
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
