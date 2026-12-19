@@ -106,6 +106,7 @@ async function createBlenderJob(request, env) {
       temperature: 0.25
     });
     plan = validateScene(parseSceneJson(result.response || result.output_text || ""));
+    plan.request = prompt;
   } catch (error) {
     console.error("Blender scene planning failed; refusing to create a fake low-quality fallback", error);
     return json({ error: { message: "Corner Bot could not create a detailed scene plan. No placeholder model was generated. Try a more specific description or retry." } }, 422);
