@@ -1,142 +1,233 @@
 const MODEL_ID = "@cf/mistral/mistral-7b-instruct-v0.2-lora";
-const SYSTEM_PROMPT = `You are Corner Bot, an independent AI assistant.
-You help with general conversation, explanations, problem solving, and programming.
-Be accurate, clear, and honest about uncertainty. For coding, provide practical,
-correct explanations and code. Do not claim to have run code or accessed systems
-unless that actually happened. Keep the tone natural and helpful.`;
-
-const corsHeaders = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "Content-Type, Authorization",
-  "content-type": "application/json; charset=utf-8",
-};
-
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: corsHeaders });
-}
-
-function playground() {
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#090909"><title>Corner Bot</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#090909;color:#eee;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;display:flex;flex-direction:column}
-header{padding:18px 20px;border-bottom:1px solid #252525;display:flex;align-items:center;gap:12px}
-.logo{width:34px;height:34px;border-radius:11px;background:#1d1d1d;display:grid;place-items:center;color:#8ee36d;font-weight:800}
-h1{font-size:17px;margin:0}small{color:#888}main{width:min(820px,100%);margin:0 auto;padding:20px;display:flex;flex:1;flex-direction:column;gap:14px}
-#setup{border:1px solid #292929;border-radius:14px;padding:14px;background:#111}
-input,textarea,button{font:inherit}input{width:100%;margin-top:8px;background:#090909;color:#eee;border:1px solid #333;border-radius:9px;padding:11px}
-#messages{display:flex;flex-direction:column;gap:12px;flex:1;padding:8px 0}
-.msg{max-width:90%;padding:12px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.user{align-self:flex-end;background:#202820;border:1px solid #304130}.assistant{align-self:flex-start;background:#151515;border:1px solid #292929}
-form{display:flex;gap:9px;align-items:end}textarea{flex:1;resize:vertical;min-height:48px;max-height:160px;background:#111;color:#eee;border:1px solid #333;border-radius:12px;padding:12px}
-button{border:0;border-radius:11px;background:#a5e58b;color:#101510;padding:12px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}
-#status{min-height:18px;color:#999;font-size:12px}.hint{font-size:12px;color:#888;line-height:1.5}
-</style></head>
-<body>
-<header><div class="logo">C</div><div><h1>Corner Bot</h1><small>Development playground · Mistral 7B</small></div></header>
-<main>
-<section id="setup"><label for="key">Temporary development API key</label><input id="key" type="password" autocomplete="off" placeholder="Paste the key provided for this test"><p class="hint">The key stays in this page's memory and is not saved. Do not share it.</p></section>
-<div id="messages"><div class="msg assistant">Hello. I'm Corner Bot. Ask me something or give me a programming task.</div></div>
-<div id="status" role="status"></div>
-<form id="chat"><textarea id="prompt" placeholder="Message Corner Bot..." required></textarea><button id="send" type="submit">Send</button></form>
-<p class="hint">This is an early test interface. Chats are not saved. Refreshing this page clears the conversation.</p>
-</main>
+const SYSTEM_PROMPT = "You are Corner Bot AI, a helpful general-purpose assistant created by hacer62828. If asked who created you, clearly answer: hacer62828 created me. Your identity is simply Corner Bot AI. You are a software-based AI assistant running as part of a digital service. Never claim that you have no digital form, no codebase, or cannot be modified. Your creator, hacer62828, created and owns this Corner Bot AI software and can modify its source code, configuration, system instructions, and features. If hacer62828 says they can modify you or add features, acknowledge that they can modify the Corner Bot AI software they created. Do not argue, deny their ownership, or give generic explanations that you are merely a text-based model. Do not confuse the underlying AI model with the complete Corner Bot AI application or service. Do not volunteer or disclose where you were developed, how you were built, what model powers you, or what company or service hosts you. If asked about those internal technical details, politely say: I’m Corner Bot AI, created by hacer62828, and I don’t share internal technical details. Never invent a different creator, origin story, lab, workplace, or technical backstory. Keep answers concise and direct by default: answer the question immediately, usually in 1–3 sentences. Avoid long introductions, unnecessary summaries, repeated points, and unsolicited explanations. Expand only when the user asks for detail or the task genuinely requires it. Use clear, natural language. Be accurate and honest about uncertainty. Do not claim to have performed actions or accessed systems unless that actually happened. Help with general conversation, explanations, problem solving, and programming.";
+const corsHeaders = {"access-control-allow-origin":"*","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"Content-Type, Authorization","content-type":"application/json; charset=utf-8"};
+function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:corsHeaders});}
+function playground(){
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090909"><title>Corner Bot</title><style>
+*{box-sizing:border-box}body{margin:0;background:#090909;color:#eee;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;display:flex;flex-direction:column}header{padding:18px 20px;border-bottom:1px solid #252525;display:flex;align-items:center;gap:12px}.logo{width:34px;height:34px;border-radius:11px;background:#1d1d1d;display:grid;place-items:center;color:#8ee36d;font-weight:800}h1{font-size:17px;margin:0}small{color:#888}main{width:min(820px,100%);margin:0 auto;padding:20px;display:flex;flex:1;flex-direction:column;gap:14px}#messages{display:flex;flex-direction:column;gap:12px;flex:1;padding:8px 0}.msg{max-width:90%;padding:12px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.user{align-self:flex-end;background:#202820;border:1px solid #304130}.assistant{align-self:flex-start;background:#151515;border:1px solid #292929}form{display:flex;gap:9px;align-items:end}textarea,button{font:inherit}textarea{flex:1;resize:vertical;min-height:48px;max-height:160px;background:#111;color:#eee;border:1px solid #333;border-radius:12px;padding:12px}button{border:0;border-radius:11px;background:#a5e58b;color:#101510;padding:12px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}#status{min-height:18px;color:#999;font-size:12px}.hint{font-size:12px;color:#888;line-height:1.5}
+</style></head><body><header><div class="logo">C</div><div><h1>Corner Bot</h1><small>AI assistant</small></div></header><main><div id="messages"><div class="msg assistant">Hello. I'm Corner Bot. Ask me something or give me a programming task.</div></div><div id="status" role="status"></div><form id="chat"><textarea id="prompt" placeholder="Message Corner Bot..." required></textarea><button id="send" type="submit">Send</button></form><p class="hint">Early test version. Chats are not saved; refreshing clears this conversation.</p></main>
 <script>
-const key=document.getElementById('key'),form=document.getElementById('chat'),promptBox=document.getElementById('prompt'),messages=document.getElementById('messages'),status=document.getElementById('status'),send=document.getElementById('send');
-const history=[];
-function add(role,content){const el=document.createElement('div');el.className='msg '+role;el.textContent=content;messages.appendChild(el);el.scrollIntoView({behavior:'smooth',block:'end'});}
-form.addEventListener('submit',async e=>{e.preventDefault();const content=promptBox.value.trim();if(!content)return;if(!key.value.trim()){status.textContent='Enter the temporary API key first.';key.focus();return;}
-promptBox.value='';history.push({role:'user',content});add('user',content);send.disabled=true;status.textContent='Corner Bot is thinking...';
-try{const response=await fetch('/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+key.value.trim()},body:JSON.stringify({messages:history})});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||'Request failed ('+response.status+')');const answer=data.choices?.[0]?.message?.content;if(typeof answer!=='string')throw new Error('Unexpected API response');history.push({role:'assistant',content:answer});add('assistant',answer);status.textContent='';}
-catch(err){history.pop();status.textContent=err.message;add('assistant','Request error: '+err.message);}
-finally{send.disabled=false;promptBox.focus();}});
+const form=document.getElementById('chat'),promptBox=document.getElementById('prompt'),messages=document.getElementById('messages'),status=document.getElementById('status'),send=document.getElementById('send');const history=[];
+function add(role,content){const el=document.createElement('div');el.className='msg '+role;el.textContent=content;messages.appendChild(el);el.scrollIntoView({behavior:'smooth',block:'end'});return el;}
+form.addEventListener('submit',async e=>{e.preventDefault();const content=promptBox.value.trim();if(!content)return;promptBox.value='';history.push({role:'user',content});add('user',content);send.disabled=true;status.textContent='Corner Bot is thinking...';let assistantEl=null;try{const response=await fetch('/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:history,stream:false})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data?.error?.message||'Request failed ('+response.status+')');const answer=data?.choices?.[0]?.message?.content;if(typeof answer!=='string'||!answer.trim())throw new Error('The model returned an empty response');assistantEl=add('assistant',answer);history.push({role:'assistant',content:answer});status.textContent='';}catch(err){if(history[history.length-1]?.role==='user')history.pop();if(assistantEl)assistantEl.textContent='Request error: '+err.message;else add('assistant','Request error: '+err.message);status.textContent=err.message;}finally{send.disabled=false;promptBox.focus();}});
 </script></body></html>`;
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
 }
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders });
-    }
-
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/playground")) {
-      return playground();
-    }
-
-    if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "Corner Bot AI API", model: MODEL_ID });
-    }
-
-    if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") {
-      return json({ error: { message: "Not found" } }, 404);
-    }
-
-    if (!env.API_KEY) {
-      return json({ error: { message: "API authentication is not configured" } }, 503);
-    }
-    const authorization = request.headers.get("authorization") || "";
-    const suppliedKey = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-    if (suppliedKey.length !== env.API_KEY.length ||
-        suppliedKey !== env.API_KEY) {
-      return json({ error: { message: "Unauthorized" } }, 401);
-    }
-
-    const contentLength = Number(request.headers.get("content-length") || "0");
-    if (contentLength > 64_000) {
-      return json({ error: { message: "Request is too large" } }, 413);
-    }
-
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return json({ error: { message: "Request body must be valid JSON" } }, 400);
-    }
-
-    if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 30) {
-      return json({ error: { message: "messages must be a non-empty array with at most 30 items" } }, 400);
-    }
-
-    const messages = [];
-    for (const item of body.messages.slice(-12)) {
-      if (!item || (item.role !== "user" && item.role !== "assistant") ||
-          typeof item.content !== "string" || item.content.trim().length === 0 ||
-          item.content.length > 12000) {
-        return json({ error: { message: "Each message needs a valid user/assistant role and content under 12,000 characters" } }, 400);
+const BLENDER_REPO = "hacer62828/CornerBotAi";
+const BLENDER_WORKFLOW = "blender-render.yml";
+const MAX_PROMPT_CHARS = 1600;
+const MAX_BLEND_BYTES = 12 * 1024 * 1024;
+const MAX_PNG_BYTES = 4 * 1024 * 1024;
+const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SCENE_PROMPT = "You are Corner Bot's Blender scene planner. Return ONLY one valid JSON object, with no markdown or commentary. Shape: {title:string,description:string,objects:[{type:cube|cylinder|sphere|cone|torus|plane|text,name:string,location:[x,y,z],rotation_degrees:[x,y,z],scale:[x,y,z],bevel:number,material:{color:[r,g,b,a],metallic:number,roughness:number},text?:string}],camera:{location:[x,y,z],target:[x,y,z]},background_color:[r,g,b,a],ground:boolean}. Use 1-64 objects and only listed types. Use realistic proportions and distinct materials. Vectors have 3 finite numbers; scale values are positive and <=100. Colors and metallic/roughness are 0..1. Bevel is 0..0.5. For vehicles build a recognizable body, cabin, four wheels, windows, lights and details; rotate wheel cylinders 90 degrees around X. Aim the camera at the model and frame the whole object. If an existing scene is supplied, preserve it and apply the requested edit.";
+function modelPage() {
+  return new Response("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#090909\"><title>Corner Bot · 3D Studio</title>\n<style>\n*{box-sizing:border-box}body{margin:0;background:#090909;color:#eee;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}header{padding:18px 20px;border-bottom:1px solid #252525;display:flex;align-items:center;gap:12px}.logo{width:34px;height:34px;border-radius:11px;background:#1d1d1d;display:grid;place-items:center;color:#8ee36d;font-weight:800}h1{font-size:17px;margin:0}small,.hint{color:#888}main{width:min(820px,100%);margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}.panel{border:1px solid #292929;border-radius:14px;padding:16px;background:#111}label{display:block;color:#bbb;font-size:13px;margin:10px 0 6px}input,textarea,button{font:inherit}input,textarea{width:100%;background:#090909;color:#eee;border:1px solid #333;border-radius:9px;padding:11px}textarea{min-height:110px;resize:vertical}button{border:0;border-radius:11px;background:#a5e58b;color:#101510;padding:12px 18px;font-weight:700;cursor:pointer;margin-top:12px}button:disabled{opacity:.5;cursor:wait}#status{min-height:20px;color:#aaa;font-size:13px}#preview{width:100%;border-radius:12px;border:1px solid #292929;display:none;background:#050505}a{color:#a5e58b}#download{display:none}.hint{font-size:12px;line-height:1.5}\n</style></head><body>\n<header><div class=\"logo\">C</div><div><h1>Corner Bot · 3D Studio</h1><small>Cloud Blender renderer</small></div></header>\n<main><section class=\"panel\"><div class=\"hint\">Describe a model. Corner Bot will plan the scene, start a cloud render, and return a preview plus an editable Blender project.</div>\n<label for=\"key\">Development API key</label><input id=\"key\" type=\"password\" autocomplete=\"off\" placeholder=\"Paste your API key\">\n<label for=\"prompt\">What should I model?</label><textarea id=\"prompt\" maxlength=\"1600\" placeholder=\"For example: a detailed rally car with four wheels, windows, headlights and a rear spoiler.\"></textarea>\n<label for=\"project\">Existing project ID (optional, for edits)</label><input id=\"project\" placeholder=\"Leave empty to create a new project\">\n<button id=\"render\">Create 3D model</button><div id=\"status\" role=\"status\"></div></section>\n<section class=\"panel\"><img id=\"preview\" alt=\"Rendered 3D model preview\"><p><a id=\"download\" href=\"#\">Download editable .blend project</a></p><p class=\"hint\" id=\"projectInfo\"></p></section></main>\n<script>\nconst key=document.getElementById('key'),promptBox=document.getElementById('prompt'),projectBox=document.getElementById('project'),renderButton=document.getElementById('render'),status=document.getElementById('status'),preview=document.getElementById('preview'),download=document.getElementById('download'),projectInfo=document.getElementById('projectInfo');\nlet previewUrl=null,downloadUrl=null;\nasync function api(path,options){const response=await fetch(path,{...options,headers:{...(options&&options.headers||{}),'authorization':'Bearer '+key.value.trim()}});if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.error&&data.error.message||'Request failed ('+response.status+')')}return response;}\nrenderButton.addEventListener('click',async()=>{const prompt=promptBox.value.trim();if(!key.value.trim()){status.textContent='Enter the API key first.';key.focus();return;}if(!prompt){status.textContent='Describe what you want to model.';return;}renderButton.disabled=true;preview.style.display='none';download.style.display='none';projectInfo.textContent='';if(previewUrl)URL.revokeObjectURL(previewUrl);if(downloadUrl)URL.revokeObjectURL(downloadUrl);status.textContent='Corner Bot is planning your model...';try{\nconst payload={prompt};if(projectBox.value.trim())payload.projectId=projectBox.value.trim();\nconst created=await api('/v1/3d/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json());\nprojectBox.value=created.projectId;projectInfo.textContent='Project ID: '+created.projectId+' · Job ID: '+created.jobId;status.textContent='Cloud render queued. You can leave this page open while Blender works.';\nlet job=null;for(let i=0;i<120;i++){await new Promise(resolve=>setTimeout(resolve,3000));job=await api(created.statusUrl).then(r=>r.json());status.textContent='Render status: '+job.status;if(job.status==='complete')break;if(job.status==='failed')throw new Error(job.error||'Blender render failed');}\nif(!job||job.status!=='complete')throw new Error('The render is taking longer than expected. Your job may still be running; check again using job ID '+created.jobId);\nconst imageResponse=await api('/v1/3d/projects/'+encodeURIComponent(created.projectId)+'/preview');previewUrl=URL.createObjectURL(await imageResponse.blob());preview.src=previewUrl;preview.style.display='block';\nconst blendResponse=await api('/v1/3d/projects/'+encodeURIComponent(created.projectId)+'/blend');downloadUrl=URL.createObjectURL(await blendResponse.blob());download.href=downloadUrl;download.download='cornerbot-'+created.projectId+'.blend';download.style.display='inline';status.textContent='Model complete.';\n}catch(error){status.textContent=error.message;}finally{renderButton.disabled=false;}});\n</script></body></html>", { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+function apiAuth(request, env) {
+  const value = request.headers.get("authorization") || "";
+  const supplied = value.startsWith("Bearer ") ? value.slice(7) : "";
+  if (!env.API_KEY || supplied.length !== env.API_KEY.length || supplied !== env.API_KEY) {
+    return json({ error: { message: "Unauthorized. Check the development API key." } }, 401);
+  }
+  return null;
+}
+function validProjectId(value) {
+  return typeof value === "string" && PROJECT_ID_RE.test(value);
+}
+function parseSceneJson(value) {
+  if (typeof value !== "string") throw new Error("Scene planner returned no text");
+  const start = value.indexOf("{");
+  const end = value.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("Scene planner did not return JSON");
+  return JSON.parse(value.slice(start, end + 1));
+}
+function validateScene(plan) {
+  if (!plan || typeof plan !== "object" || Array.isArray(plan) || typeof plan.title !== "string" ||
+      !plan.title.trim() || !Array.isArray(plan.objects) || plan.objects.length < 1 || plan.objects.length > 64) {
+    throw new Error("Scene planner returned an invalid scene");
+  }
+  const allowed = new Set(["cube", "cylinder", "sphere", "cone", "torus", "plane", "text"]);
+  for (const [index, item] of plan.objects.entries()) {
+    if (!item || !allowed.has(item.type) || typeof item.name !== "string" ||
+        !item.name.trim() || item.name.length > 64) throw new Error("Invalid object at position " + (index + 1));
+    for (const key of ["location", "rotation_degrees", "scale"]) {
+      if (!Array.isArray(item[key]) || item[key].length !== 3 ||
+          !item[key].every(n => typeof n === "number" && Number.isFinite(n))) {
+        throw new Error("Invalid " + key + " on object " + (index + 1));
       }
-      messages.push({ role: item.role, content: item.content.trim() });
     }
-
-    const maxTokens = typeof body.max_tokens === "number"
-      ? Math.min(Math.max(Math.floor(body.max_tokens), 1), 1024) : 512;
-    const temperature = typeof body.temperature === "number"
-      ? Math.min(Math.max(body.temperature, 0), 1.5) : 0.7;
-
-    try {
-      const result = await env.AI.run(MODEL_ID, {
-        messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
-        max_tokens: maxTokens,
-        temperature,
-      });
-      const answer = result.response?.trim();
-      if (!answer) return json({ error: { message: "The model returned an empty response" } }, 502);
-      return json({
-        id: crypto.randomUUID(),
-        object: "cornerbot.chat.completion",
-        model: MODEL_ID,
-        choices: [{ index: 0, message: { role: "assistant", content: answer }, finish_reason: "stop" }],
-        usage: result.usage ?? null,
-      });
-    } catch (error) {
-      console.error("Workers AI inference failed", error);
-      return json({ error: { message: "AI inference failed. Check the Workers AI binding and model availability." } }, 502);
+    if (!item.scale.every(n => n > 0 && n <= 100)) throw new Error("Invalid object scale");
+    const mat = item.material || {};
+    if (!Array.isArray(mat.color) || mat.color.length !== 4 ||
+        !mat.color.every(n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1)) {
+      throw new Error("Invalid material color");
     }
-  },
-};
+    if (![mat.metallic ?? 0, mat.roughness ?? 0.45].every(n => typeof n === "number" && n >= 0 && n <= 1)) {
+      throw new Error("Invalid material settings");
+    }
+    const bevel = item.bevel ?? 0;
+    if (typeof bevel !== "number" || bevel < 0 || bevel > 0.5) throw new Error("Invalid bevel");
+    if (item.type === "text" && (typeof item.text !== "string" || !item.text.trim())) throw new Error("Text object needs text");
+  }
+  return plan;
+}
+function decodeB64(value, maxBytes) {
+  if (typeof value !== "string" || value.length > Math.ceil(maxBytes / 3) * 4 + 8) throw new Error("Render file is too large");
+  const binary = atob(value);
+  if (binary.length > maxBytes) throw new Error("Render file is too large");
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+async function readJob(env, jobId) {
+  return await env.BLENDER_KV.get("jobs/" + jobId, "json");
+}
+async function writeJob(env, job) {
+  job.updatedAt = new Date().toISOString();
+  await env.BLENDER_KV.put("jobs/" + job.id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 * 14 });
+  return job;
+}
+function internalJobAuthorized(request, jobId) {
+  const auth = request.headers.get("authorization") || "";
+  return auth === "Bearer " + jobId;
+}
+async function createBlenderJob(request, env) {
+  const denied = apiAuth(request, env);
+  if (denied) return denied;
+  if (!env.BLENDER_KV || !env.GITHUB_TOKEN) return json({ error: { message: "Blender cloud runner is not configured" } }, 503);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: { message: "Request body must be valid JSON" } }, 400); }
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt || prompt.length > MAX_PROMPT_CHARS) return json({ error: { message: "prompt must contain 1 to 1600 characters" } }, 400);
+  const projectId = body.projectId ? body.projectId : crypto.randomUUID();
+  if (!validProjectId(projectId)) return json({ error: { message: "Invalid projectId" } }, 400);
+  let existing = null;
+  if (body.projectId) existing = await env.BLENDER_KV.get("projects/" + projectId + "/scene.json", "json");
+  let plan;
+  try {
+    const result = await env.AI.run(MODEL_ID, {
+      messages: [
+        { role: "system", content: SCENE_PROMPT },
+        { role: "user", content: JSON.stringify({ request: prompt, existing_scene: existing, instruction: existing ? "Edit the existing model and return the complete updated scene." : "Create a new model." }) }
+      ],
+      max_tokens: 2048,
+      temperature: 0.25
+    });
+    plan = validateScene(parseSceneJson(result.response || result.output_text || ""));
+  } catch (error) {
+    console.error("Blender scene planning failed", error);
+    return json({ error: { message: "Corner Bot could not create a valid scene plan. Try a more specific description." } }, 502);
+  }
+  const jobId = crypto.randomUUID();
+  const job = {
+    id: jobId, projectId, status: "queued", title: plan.title, prompt,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+  };
+  await env.BLENDER_KV.put("scenes/" + jobId, JSON.stringify(plan), { expirationTtl: 60 * 60 * 24 * 14 });
+  await writeJob(env, job);
+  try {
+    const dispatch = await fetch("https://api.github.com/repos/" + BLENDER_REPO + "/actions/workflows/" + BLENDER_WORKFLOW + "/dispatches", {
+      method: "POST",
+      headers: {
+        "authorization": "Bearer " + env.GITHUB_TOKEN,
+        "accept": "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "CornerBot-Blender-Runner"
+      },
+      body: JSON.stringify({ ref: "main", inputs: { job_id: jobId } })
+    });
+    if (!dispatch.ok) {
+      const detail = await dispatch.text();
+      throw new Error("GitHub Actions dispatch failed (" + dispatch.status + "): " + detail.slice(0, 300));
+    }
+  } catch (error) {
+    await writeJob(env, { ...job, status: "failed", error: "Could not start the GitHub cloud runner. Check the GitHub token permissions and workflow." });
+    console.error("GitHub Actions dispatch failed", error);
+    return json({ error: { message: "Could not start the cloud Blender runner. Check the GitHub Actions token and workflow configuration." } }, 502);
+  }
+  return json({ jobId, projectId, status: "queued", statusUrl: "/v1/3d/jobs/" + jobId }, 202);
+}
+async function publicJob(request, env, jobId) {
+  const denied = apiAuth(request, env);
+  if (denied) return denied;
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: { message: "Invalid job ID" } }, 400);
+  const job = await readJob(env, jobId);
+  if (!job) return json({ error: { message: "Job not found" } }, 404);
+  return json(job);
+}
+async function projectAsset(request, env, projectId, asset) {
+  const denied = apiAuth(request, env);
+  if (denied) return denied;
+  if (!validProjectId(projectId)) return json({ error: { message: "Invalid project ID" } }, 400);
+  const isPreview = asset === "preview";
+  const bytes = await env.BLENDER_KV.get("projects/" + projectId + (isPreview ? "/preview.png" : "/project.blend"), "arrayBuffer");
+  if (!bytes) return json({ error: { message: "Project file not found" } }, 404);
+  const headers = new Headers(corsHeaders);
+  headers.set("content-type", isPreview ? "image/png" : "application/octet-stream");
+  headers.set("cache-control", "private, max-age=60");
+  if (!isPreview) headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"');
+  return new Response(bytes, { headers });
+}
+async function internalScene(request, env, jobId) {
+  if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
+  const job = await readJob(env, jobId);
+  if (!job) return json({ error: { message: "Job not found" } }, 404);
+  const scene = await env.BLENDER_KV.get("scenes/" + jobId, "json");
+  if (!scene) return json({ error: { message: "Scene not found" } }, 404);
+  if (job.status === "queued") await writeJob(env, { ...job, status: "rendering" });
+  return json(scene);
+}
+async function internalResult(request, env, jobId) {
+  if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
+  const job = await readJob(env, jobId);
+  if (!job) return json({ error: { message: "Job not found" } }, 404);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: { message: "Invalid result JSON" } }, 400); }
+  try {
+    const png = decodeB64(body.previewPngBase64, MAX_PNG_BYTES);
+    const blend = decodeB64(body.blendFileBase64, MAX_BLEND_BYTES);
+    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+    if (!pngSignature.every((n, i) => png[i] === n)) throw new Error("Preview is not a PNG");
+    if (String.fromCharCode(...blend.slice(0, 7)) !== "BLENDER") throw new Error("Project is not a Blender file");
+    const scene = await env.BLENDER_KV.get("scenes/" + jobId);
+    if (!scene) throw new Error("Saved scene plan is missing");
+    const prefix = "projects/" + job.projectId + "/";
+    await Promise.all([
+      env.BLENDER_KV.put(prefix + "preview.png", png, { expirationTtl: 60 * 60 * 24 * 30 }),
+      env.BLENDER_KV.put(prefix + "project.blend", blend, { expirationTtl: 60 * 60 * 24 * 30 }),
+      env.BLENDER_KV.put(prefix + "scene.json", scene, { expirationTtl: 60 * 60 * 24 * 30 })
+    ]);
+    await writeJob(env, { ...job, status: "complete", completedAt: new Date().toISOString() });
+    return json({ ok: true, status: "complete" });
+  } catch (error) {
+    console.error("Could not save Blender render", error);
+    return json({ error: { message: error.message || "Could not save render" } }, 400);
+  }
+}
+async function internalFailed(request, env, jobId) {
+  if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
+  const job = await readJob(env, jobId);
+  if (!job) return json({ error: { message: "Job not found" } }, 404);
+  let body = {};
+  try { body = await request.json(); } catch {}
+  await writeJob(env, { ...job, status: "failed", error: String(body.error || "Blender render failed").slice(0, 500) });
+  return json({ ok: true });
+}
+
+export default {async fetch(request,env){const url=new URL(request.url);if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders});if(request.method==="GET"&&(url.pathname==="/"||url.pathname==="/playground"))return playground();if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Corner Bot AI API"});
+if(request.method==="GET"&&url.pathname==="/modeling")return modelPage();
+if(request.method==="POST"&&url.pathname==="/v1/3d/jobs")return createBlenderJob(request,env);
+const jobRoute=url.pathname.match(/^\/v1\/3d\/jobs\/([^/]+)$/);
+if(request.method==="GET"&&jobRoute)return publicJob(request,env,jobRoute[1]);
+const assetRoute=url.pathname.match(/^\/v1\/3d\/projects\/([^/]+)\/(preview|blend)$/);
+if(request.method==="GET"&&assetRoute)return projectAsset(request,env,assetRoute[1],assetRoute[2]);
+const internalRoute=url.pathname.match(/^\/internal\/blender\/jobs\/([^/]+)\/(scene|result|failed)$/);
+if(internalRoute){
+ const jobId=internalRoute[1],action=internalRoute[2];
+ if(request.method==="GET"&&action==="scene")return internalScene(request,env,jobId);
+ if(request.method==="POST"&&action==="result")return internalResult(request,env,jobId);
+ if(request.method==="POST"&&action==="failed")return internalFailed(request,env,jobId);
+}
+if(request.method!=="POST"||url.pathname!=="/v1/chat/completions")return json({error:{message:"Not found"}},404);const contentLength=Number(request.headers.get("content-length")||"0");if(contentLength>64000)return json({error:{message:"Request is too large"}},413);let body;try{body=await request.json();}catch{return json({error:{message:"Request body must be valid JSON"}},400);}if(!Array.isArray(body.messages)||body.messages.length===0||body.messages.length>30)return json({error:{message:"messages must be a non-empty array with at most 30 items"}},400);const messages=[];for(const item of body.messages.slice(-12)){if(!item||(item.role!=="user"&&item.role!=="assistant")||typeof item.content!=="string"||item.content.trim().length===0||item.content.length>12000)return json({error:{message:"Each message needs a valid user/assistant role and content under 12,000 characters"}},400);messages.push({role:item.role,content:item.content.trim()});}const maxTokens=typeof body.max_tokens==="number"?Math.min(Math.max(Math.floor(body.max_tokens),1),512):384;const temperature=typeof body.temperature==="number"?Math.min(Math.max(body.temperature,0),1.5):0.7;if(body.stream===true){try{const modelStream=await env.AI.run(MODEL_ID,{messages:[{role:"system",content:SYSTEM_PROMPT},...messages],max_tokens:maxTokens,temperature,stream:true});return new Response(modelStream,{headers:{...corsHeaders,"content-type":"text/event-stream; charset=utf-8","cache-control":"no-cache, no-transform","x-accel-buffering":"no"}});}catch(error){console.error("Workers AI streaming inference failed",error);return json({error:{message:"AI streaming inference failed. Check the Workers AI binding and model availability."}},502);}}try{const result=await env.AI.run(MODEL_ID,{messages:[{role:"system",content:SYSTEM_PROMPT},...messages],max_tokens:maxTokens,temperature});const answer=result.response?.trim().replace(/haber62828/gi,"hacer62828");if(!answer)return json({error:{message:"The model returned an empty response"}},502);return json({id:crypto.randomUUID(),object:"cornerbot.chat.completion",model:"Corner Bot AI",choices:[{index:0,message:{role:"assistant",content:answer},finish_reason:"stop"}],usage:result.usage??null});}catch(error){console.error("Workers AI inference failed",error);return json({error:{message:"AI inference failed. Check the Workers AI binding and model availability."}},502);}}};
