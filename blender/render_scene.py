@@ -156,6 +156,18 @@ def build_curved_car(color):
         (.86,.69,1.36,1.48)],paint,40)
     for side in (-1,1):
         y=side*.67
+        # Separate tinted glass surfaces sit inside the painted window frames.
+        for glass_name, coords in [
+            ("Front side glass",[(.48,y,1.58),(.31,y,1.87),(-.12,y,1.89),(-.12,y,1.53)]),
+            ("Rear quarter glass",[(-.27,y,1.89),(-.58,y,1.84),(-.91,y,1.57),(-.27,y,1.53)])
+        ]:
+            gm=bpy.data.meshes.new(glass_name)
+            gm.from_pydata(coords,[],[(0,1,2,3)])
+            gm.materials.append(glass)
+            go=bpy.data.objects.new(glass_name,gm)
+            bpy.context.collection.objects.link(go)
+            thickness=go.modifiers.new("Glass thickness","SOLIDIFY")
+            thickness.thickness=.008
         tube("Front side window frame",[(.62,y,1.47),(.43,y,1.83),(.2,y,1.96),(-.2,y,1.96)],black,.022)
         tube("Rear side window frame",[(-.2,y,1.96),(-.57,y,1.9),(-.87,y,1.67),(-1.1,y,1.46)],black,.022)
         tube("Door shutline",[(.72,side*.91,1.34),(.65,side*.91,1.08),(.6,side*.91,.72),(-.72,side*.91,.66),(-.84,side*.91,1.3)],black,.009)
@@ -301,8 +313,12 @@ def main():
     if floor is not None:
         bpy.data.objects.remove(floor, do_unlink=True)
     for obj in bpy.context.scene.objects:
-        if obj.type == "MESH" and obj.name != "Studio ground":
+        if obj.type in {"MESH", "CURVE"} and obj.name != "Studio ground":
             obj.select_set(True)
+    # Convert bevelled curves (window surrounds, seams and wheel spokes) for GLB compatibility.
+    bpy.context.view_layer.objects.active = next((o for o in bpy.context.selected_objects if o.type == "CURVE"), None)
+    if bpy.context.view_layer.objects.active is not None:
+        bpy.ops.object.convert(target="MESH")
     bpy.ops.export_scene.gltf(filepath=args.glb_out, export_format="GLB", use_selection=True)
 
 
