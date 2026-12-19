@@ -844,9 +844,13 @@ def main():
         floor.data.materials.append(floor_material)
 
     camera_spec = plan.get("camera", {})
+    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
     if city:
         camera_location = [58,-72,58]
         camera_target = [0,0,10]
+    elif is_ssc_aero:
+        camera_location = [7.2,-9.4,4.0]
+        camera_target = [0,0,.78]
     elif is_2018_s550:
         # Fixed automotive three-quarter hero view: low enough to read the
         # Mustang hood, grille, roofline and wheel stance in the square preview.
@@ -859,7 +863,7 @@ def main():
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
     camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.lens = 56 if is_2018_s550 else 48
+    camera.data.lens = 54 if (is_2018_s550 or is_ssc_aero) else 48
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
