@@ -231,7 +231,7 @@ def build_curved_car(color, profile=None):
 
 def build_2018_mustang_s550(color):
     """Build a recognizable 2018 S550 Mustang GT fastback with modern proportions."""
-    paint=mat_new("Ford Triple Yellow Tri-Coat",color,.68,.2)
+    paint=mat_new("S550 Triple Yellow Metallic",color,.72,.19)
     black=mat_new("Gloss black",(.008,.01,.014),.18,.24)
     glass=mat_new("Clear lightly tinted Mustang glass",(.42,.50,.56),0,.045)
     glass_bs=glass.node_tree.nodes.get("Principled BSDF")
@@ -401,24 +401,43 @@ def build_2018_mustang_s550(color):
     steering.scale=(.17,.17,.025); steering.data.materials.append(leather)
     sphere_detail("Steering wheel centre",(.43,-.28,1.30),(.035,.04,.04),chrome)
 
-    # Twin satin-black over-the-top stripes following hood, roof and rear deck.
-    stripe_mat=mat_new("Satin black GT racing stripes",(.006,.008,.011),.12,.31)
-    def add_stripes(name, stations):
+    # Twin broad satin-black over-the-top stripes. Their height follows the
+    # sculpted center crown of each body section so they sit on the paint,
+    # rather than floating above or cutting through the hood and fastback.
+    stripe_mat=mat_new("Satin black wide GT racing stripes",(.004,.006,.009),.16,.27)
+    def add_stripes(name, stations, crown_offset=.015):
         for side in (-1,1):
             verts=[]
             for x,z in stations:
-                y=side*.145
-                verts.extend([(x,y-.052,z+.009),(x,y+.052,z+.009)])
+                center=side*.205
+                half_width=.082
+                surface_z=z+crown_offset+.012
+                verts.extend([(x,center-half_width,surface_z),(x,center+half_width,surface_z)])
             faces=[]
             for i in range(len(stations)-1):
-                a=i*2; faces.append((a,a+1,a+3,a+2))
+                a=i*2
+                faces.append((a,a+1,a+3,a+2))
             me=bpy.data.meshes.new(name+" mesh")
-            me.from_pydata(verts,[],faces); me.materials.append(stripe_mat); me.update()
-            ob=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(ob)
-            sol=ob.modifiers.new("Painted stripe clearcoat","SOLIDIFY"); sol.thickness=.003
-    add_stripes("Black GT hood stripes",[(2.48,1.005),(2.28,1.08),(1.95,1.13),(1.50,1.16),(1.05,1.16),(.88,1.14)])
-    add_stripes("Black GT roof stripes",[(.72,1.27),(.55,1.43),(.30,1.54),(-.10,1.63),(-.52,1.64),(-.92,1.59),(-1.18,1.45),(-1.38,1.27)])
-    add_stripes("Black GT rear deck stripes",[(-1.48,1.17),(-1.78,1.14),(-2.10,1.09),(-2.40,1.01)])
+            me.from_pydata(verts,[],faces)
+            me.materials.append(stripe_mat)
+            me.update()
+            ob=bpy.data.objects.new(name,me)
+            bpy.context.collection.objects.link(ob)
+            sol=ob.modifiers.new("Painted stripe clearcoat","SOLIDIFY")
+            sol.thickness=.004
+            bevel=ob.modifiers.new("Soft painted stripe edges","BEVEL")
+            bevel.width=.006
+            bevel.segments=2
+    add_stripes("Wide black hood racing stripes",[
+        (2.48,.91),(2.28,1.00),(2.05,1.065),(1.75,1.105),
+        (1.40,1.125),(1.05,1.135),(.88,1.12)],.015)
+    add_stripes("Wide black fastback roof stripes",[
+        (.72,1.25),(.62,1.34),(.48,1.45),(.30,1.495),
+        (-.10,1.585),(-.52,1.595),(-.92,1.545),
+        (-1.18,1.415),(-1.38,1.23)],.015)
+    add_stripes("Wide black rear deck stripes",[
+        (-1.48,1.135),(-1.72,1.115),(-2.05,1.075),
+        (-2.35,1.015),(-2.48,.995)],.015)
 
     # 2018 facelift front end: broad hexagonal upper grille, lower intake,
     # narrow swept-back headlamps, and sculpted lower splitter.
@@ -443,15 +462,17 @@ def build_2018_mustang_s550(color):
         for k in range(4):
             tube("Hood vent louver",[(1.16+k*.07,side*.27,1.18),(1.16+k*.07,side*.45,1.16)],chrome,.006)
 
-    # Grille honeycomb and centered pony silhouette.
+    # Grille honeycomb plus an original Corner Bot shield emblem.
     for row in range(4):
         z=.77+row*.055
         for col in range(11):
             y=-.48+col*.096+(row%2)*.045
             if abs(y)<.51:
                 tube("Grille honeycomb cell",[(2.603,y-.025,z),(2.603,y,z+.022),(2.603,y+.025,z)],chrome,.006)
-    # simplified chrome running-horse emblem on black grille.
-    sphere_detail("Chrome running horse emblem",(2.605,0,.875),(.018,.12,.045),chrome)
+    shield_points=[(2.612,-.105,.94),(2.612,.105,.94),(2.612,.09,.82),
+                   (2.612,0,.785),(2.612,-.09,.82),(2.612,-.105,.94)]
+    tube("Original Corner Bot shield outline",shield_points,chrome,.012)
+    badge("CB",(2.616,-.065,.845),(math.radians(90),0,math.radians(90)),.105,white)
     tube("Front lower splitter",[(2.53,-.86,.34),(2.68,-.58,.31),(2.70,0,.30),(2.68,.58,.31),(2.53,.86,.34)],black,.045)
 
     # Rear fascia, sequential tri-bar lamps, GT diffuser and quad exhaust.
@@ -469,7 +490,7 @@ def build_2018_mustang_s550(color):
             ex=bpy.context.object; ex.name="Quad exhaust polished tip"; ex.data.materials.append(chrome)
     tube("GT decklid spoiler",[(-2.12,-.70,1.05),(-2.30,-.40,1.10),(-2.32,0,1.11),(-2.30,.40,1.10),(-2.12,.70,1.05)],black,.035)
     tube("Rear diffuser lower edge",[(-2.62,-.80,.30),(-2.70,0,.26),(-2.62,.80,.30)],black,.04)
-    badge("GT",(-2.66,-.13,.95),(math.radians(90),0,math.radians(90)),.16,chrome)
+    badge("CB",(-2.66,-.13,.95),(math.radians(90),0,math.radians(90)),.15,chrome)
 
 def add_area_light(name, location, energy, size, target):
     bpy.ops.object.light_add(type="AREA", location=location)
