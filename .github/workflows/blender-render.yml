@@ -62,7 +62,8 @@ jobs:
               data=payload,
               headers={
                   "Authorization": "Bearer " + job_id,
-                  "Content-Type": "application/json"
+                  "Content-Type": "application/json",
+                  "User-Agent": "curl/8.5.0"
               },
               method="POST"
           )
