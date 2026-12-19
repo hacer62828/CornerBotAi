@@ -1,0 +1,85 @@
+name: Render Blender project
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Corner Bot render job ID"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out Corner Bot
+        uses: actions/checkout@v4
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender curl
+
+      - name: Fetch scene, render and return files
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          API_BASE: https://cornerbot-ai-api.silsalkurainers.workers.dev
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$JOB_ID"
+          curl --fail-with-body --retry 3 \
+            -H "Authorization: Bearer $JOB_ID" \
+            "$API_BASE/internal/blender/jobs/$JOB_ID/scene" \
+            -o /tmp/cornerbot-scene.json
+
+          blender --background --python blender/render_scene.py -- \
+            --plan /tmp/cornerbot-scene.json \
+            --blend-out /tmp/cornerbot-project.blend \
+            --preview-out /tmp/cornerbot-preview.png
+
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import urllib.request
+
+          job_id = os.environ["JOB_ID"]
+          base = os.environ["API_BASE"]
+          with open("/tmp/cornerbot-preview.png", "rb") as file:
+              preview = base64.b64encode(file.read()).decode("ascii")
+          with open("/tmp/cornerbot-project.blend", "rb") as file:
+              blend = base64.b64encode(file.read()).decode("ascii")
+          payload = json.dumps({
+              "previewPngBase64": preview,
+              "blendFileBase64": blend
+          }).encode("utf-8")
+          request = urllib.request.Request(
+              base + "/internal/blender/jobs/" + job_id + "/result",
+              data=payload,
+              headers={
+                  "Authorization": "Bearer " + job_id,
+                  "Content-Type": "application/json"
+              },
+              method="POST"
+          )
+          with urllib.request.urlopen(request, timeout=120) as response:
+              print("Corner Bot accepted render:", response.status)
+              print(response.read().decode("utf-8"))
+          PY
+
+      - name: Mark job failed if rendering failed
+        if: failure()
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          API_BASE: https://cornerbot-ai-api.silsalkurainers.workers.dev
+        run: |
+          curl --silent --show-error --max-time 20 \
+            -X POST \
+            -H "Authorization: Bearer $JOB_ID" \
+            -H "Content-Type: application/json" \
+            -d '{"error":"GitHub Actions Blender render failed. Check the workflow logs."}' \
+            "$API_BASE/internal/blender/jobs/$JOB_ID/failed" || true
