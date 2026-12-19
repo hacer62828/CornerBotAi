@@ -107,10 +107,68 @@ async function createBlenderJob(request, env) {
     });
     plan = validateScene(parseSceneJson(result.response || result.output_text || ""));
   } catch (error) {
-    console.error("Blender scene planning failed; creating a basic fallback model", error);
-    const color = /red/i.test(prompt) ? [0.85,0.08,0.06,1] : /blue/i.test(prompt) ? [0.08,0.25,0.85,1] : /green/i.test(prompt) ? [0.1,0.65,0.2,1] : [0.24,0.48,0.78,1];
-    const type = /ball|sphere|planet/i.test(prompt) ? "sphere" : /cone/i.test(prompt) ? "cone" : /cylinder|can/i.test(prompt) ? "cylinder" : "cube";
-    plan = validateScene({title:prompt.slice(0,64),description:"Basic model generated from: "+prompt,objects:[{type,name:"Main model",location:[0,0,0.7],rotation_degrees:[0,0,0],scale:[1.5,1.5,1.5],bevel:0.04,material:{color,metallic:0,roughness:0.5}}],camera:{location:[6,-8,6],target:[0,0,0.7]},background_color:[0.018,0.022,0.03,1],ground:true});
+    console.error("Blender scene planning failed; creating a procedural fallback model", error);
+    const color = /yellow|gold/i.test(prompt) ? [1,0.68,0.015,1]
+      : /orange/i.test(prompt) ? [1,0.25,0.015,1]
+      : /red/i.test(prompt) ? [0.85,0.025,0.02,1]
+      : /blue/i.test(prompt) ? [0.035,0.12,0.8,1]
+      : /green/i.test(prompt) ? [0.04,0.48,0.08,1]
+      : /white/i.test(prompt) ? [0.88,0.9,0.92,1]
+      : /black/i.test(prompt) ? [0.025,0.03,0.04,1] : [0.24,0.48,0.78,1];
+    const objects = [];
+    const add = (type,name,location,scale,mat=color,rotation=[0,0,0],bevel=0.035) => objects.push({
+      type,name,location,rotation_degrees:rotation,scale,bevel,
+      material:{color:mat,metallic:/paint|body|rim|chrome/i.test(name)?0.55:0.05,roughness:/tire|rubber/i.test(name)?0.82:0.32}
+    });
+    if (/\\b(car|mustang|vehicle|truck|van|automobile)\\b/i.test(prompt)) {
+      const black=[0.018,0.022,0.03,1], glass=[0.025,0.075,0.105,1], rubber=[0.012,0.014,0.018,1], chrome=[0.52,0.58,0.63,1];
+      // A low, long muscle-car body. X is front-to-back, Y is left-to-right, Z is up.
+      add("cube","Painted muscle car lower body",[0,0,0.91],[4.5,1.82,0.62],color);
+      add("cube","Long sculpted hood",[1.48,0,1.18],[1.55,1.78,0.22],color);
+      add("cube","Rear deck and trunk",[-1.62,0,1.2],[1.05,1.78,0.25],color);
+      add("cube","Front bumper",[2.3,0,0.68],[0.22,1.95,0.18],chrome);
+      add("cube","Rear bumper",[-2.3,0,0.72],[0.2,1.92,0.17],chrome);
+      add("cube","Dark front grille",[2.425,0,0.91],[0.035,0.82,0.25],black);
+      add("cube","Front lower air intake",[2.43,0,0.58],[0.035,0.85,0.09],black);
+      add("cube","Cabin lower frame",[-0.22,0,1.52],[2.12,1.48,0.08],black);
+      add("cube","Black panoramic roof",[-0.2,0,2.08],[1.82,1.43,0.16],black);
+      add("cube","Front windshield",[0.69,0,1.78],[0.07,1.39,0.62],glass,[0,-17,0],0.01);
+      add("cube","Rear windshield",[-1.12,0,1.77],[0.07,1.37,0.55],glass,[0,18,0],0.01);
+      for (const side of [-1,1]) {
+        add("cube","Front side window",[0.34,side*0.755,1.78],[0.72,0.035,0.48],glass,[0,0,0],0.015);
+        add("cube","Rear side window",[-0.63,side*0.755,1.78],[0.7,0.035,0.46],glass,[0,0,0],0.015);
+        add("cube","Side window divider",[-0.16,side*0.78,1.78],[0.055,0.045,0.5],black);
+        add("cube","Side skirt",[0,side*0.91,0.62],[2.65,0.12,0.16],black);
+        add("cube","Side mirror",[0.57,side*0.94,1.56],[0.24,0.18,0.12],black);
+        for (const x of [-1.42,1.42]) {
+          add("cylinder","Black rubber tire",[x,side*0.94,0.55],[0.72,0.24,0.72],rubber,[90,0,0],0);
+          add("cylinder","Alloy wheel rim",[x,side*1.075,0.55],[0.39,0.08,0.39],chrome,[90,0,0],0);
+          add("cylinder","Dark wheel hub",[x,side*1.125,0.55],[0.16,0.035,0.16],black,[90,0,0],0);
+        }
+        add("cube","LED headlight",[2.34,side*0.62,1.16],[0.08,0.34,0.16],[0.92,0.96,1,1]);
+        add("cube","Red tail light",[-2.28,side*0.64,1.15],[0.07,0.34,0.16],[0.8,0.025,0.015,1]);
+        add("cube","Door handle",[-0.05,side*0.925,1.28],[0.22,0.035,0.045],chrome, [0,0,0],0.01);
+      }
+      add("cube","Front splitter",[2.38,0,0.49],[0.32,1.9,0.07],black);
+      add("cube","Rear diffuser",[-2.35,0,0.52],[0.28,1.75,0.08],black);
+      add("cube","Rear spoiler wing",[-1.95,0,1.53],[0.34,1.55,0.09],black);
+      add("cube","Spoiler support left",[-1.95,-0.48,1.43],[0.07,0.07,0.22],chrome);
+      add("cube","Spoiler support right",[-1.95,0.48,1.43],[0.07,0.07,0.22],chrome);
+      add("cube","Interior dashboard",[-0.05,0,1.48],[0.55,1.25,0.18],black);
+    } else if (/\\b(house|home|cabin)\\b/i.test(prompt)) {
+      const roof=[0.35,0.12,0.08,1],trim=[0.12,0.08,0.05,1];
+      add("cube","House walls",[0,0,1],[2.6,2.2,2],color);
+      add("cone","Roof",[0,0,2.55],[2.05,2.05,1.15],roof,[0,0,45]);
+      add("cube","Front door",[1.31,0,0.72],[0.08,0.62,1.4],trim);
+      for(const y of [-0.72,0.72]) add("cube","Window",[1.33,y,1.35],[0.06,0.55,0.58],[0.08,0.35,0.55,1]);
+    } else if (/\\b(tree|pine|oak)\\b/i.test(prompt)) {
+      add("cylinder","Tree trunk",[0,0,1],[0.35,0.35,2],[0.28,0.12,0.035,1]);
+      add("sphere","Tree foliage",[0,0,2.65],[1.15,1.05,1.35],[0.08,0.38,0.1,1]);
+    } else {
+      const type = /ball|sphere|planet/i.test(prompt) ? "sphere" : /cone/i.test(prompt) ? "cone" : /cylinder|can/i.test(prompt) ? "cylinder" : "cube";
+      add(type,"Main model",[0,0,0.8],[1.5,1.5,1.5],color);
+    }
+    plan = validateScene({title:prompt.slice(0,64),description:"Procedural recognizable model generated from: "+prompt,objects,camera:{location:[6,-8,5],target:[0,0,1]},background_color:[0.018,0.022,0.03,1],ground:true});
   }
   const jobId = crypto.randomUUID();
   const job = {
