@@ -22,7 +22,7 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender curl
+          sudo apt-get install -y blender curl python3-numpy
 
       - name: Fetch scene, render and return files
         env:
