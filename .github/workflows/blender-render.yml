@@ -52,7 +52,7 @@ jobs:
               json.dump({"previewPngBase64": preview, "blendFileBase64": blend}, file)
           PY
 
-          curl --silent --show-error \
+          curl --fail-with-body --silent --show-error \
             --retry 2 --max-time 120 \
             --dump-header /tmp/cornerbot-upload-headers.txt \
             --output /tmp/cornerbot-upload-response.txt \
