@@ -228,6 +228,122 @@ def build_curved_car(color, profile=None):
     tube("Front splitter",[(2.22,-.78,.53),(2.34,0,.49),(2.22,.78,.53)],black,.04)
     tube("Rear diffuser",[(-2.2,-.75,.54),(-2.3,0,.49),(-2.2,.75,.54)],black,.03)
 
+
+def build_2018_mustang_s550(color):
+    """Dedicated 2018 facelift S550 Mustang GT geometry and exterior details."""
+    body = [
+        (-2.30,.64,.66,1.22),(-2.12,.78,.57,1.34),(-1.82,.88,.51,1.42),
+        (-1.42,.93,.49,1.47),(-.95,.91,.49,1.45),(-.35,.88,.50,1.42),
+        (.35,.90,.50,1.43),(.95,.92,.51,1.46),(1.48,.89,.54,1.43),
+        (1.90,.82,.58,1.36),(2.22,.68,.66,1.24)
+    ]
+    cabin = [
+        (-1.20,.64,1.34,1.45),(-1.02,.68,1.35,1.68),(-.72,.67,1.36,1.91),
+        (-.34,.65,1.36,2.00),(.12,.65,1.36,1.99),(.50,.67,1.36,1.82),
+        (.78,.68,1.36,1.52)
+    ]
+    profile={"body_stations":body,"cabin_stations":cabin,
+             "wheel_x_positions":[-1.43,1.43],"wheel_radius":.39,"wheel_width":.18}
+    build_curved_car(color,profile)
+
+    # Replace the generic coupe's simple lamps and grille with 2018 GT fascia details.
+    for obj in list(bpy.data.objects):
+        if obj.name in {"LED headlamp","Red tail lamp","Front grille slat","Hood power crease"}:
+            bpy.data.objects.remove(obj,do_unlink=True)
+
+    paint=mat_new("2018 Triple Yellow Tri-Coat",color,.72,.18)
+    black=mat_new("S550 gloss black grille and trim",(.012,.014,.017),.18,.28)
+    dark=mat_new("Headlamp dark housing",(.018,.022,.028),.25,.2)
+    led=mat_new("White LED signature",(.82,.92,1.0),.15,.16)
+    red=mat_new("2018 tri-bar tail lamp red",(.62,.006,.012),.22,.18)
+    chrome=mat_new("GT satin chrome",(.58,.62,.66),.85,.2)
+
+    def panel(name, verts, material):
+        mesh=bpy.data.meshes.new(name+" mesh")
+        mesh.from_pydata(verts,[],[tuple(range(len(verts)))])
+        mesh.materials.append(material)
+        obj=bpy.data.objects.new(name,mesh); bpy.context.collection.objects.link(obj)
+        solid=obj.modifiers.new("Panel thickness","SOLIDIFY"); solid.thickness=.018
+        bevel=obj.modifiers.new("Soft panel edge","BEVEL"); bevel.width=.018; bevel.segments=3
+        return obj
+
+    def text_badge(body_text, location, rotation, size, material):
+        bpy.ops.object.text_add(location=location,rotation=rotation)
+        obj=bpy.context.object; obj.name="Mustang GT badge "+body_text
+        obj.data.body=body_text; obj.data.size=size; obj.data.extrude=.002
+        obj.data.bevel_depth=.001; obj.data.materials.append(material)
+        return obj
+
+    # 2018 lower, wider nose: upper trapezoidal grille, pony badge and deep lower intake.
+    panel("2018 wide upper honeycomb grille",[
+        (2.285,-.62,.91),(2.285,.62,.91),(2.30,.48,1.22),(2.30,-.48,1.22)],black)
+    panel("Deep lower front intake",[
+        (2.30,-.70,.57),(2.30,.70,.57),(2.30,.61,.84),(2.30,-.61,.84)],black)
+    # Grille mesh pattern, small but repeated enough to read as honeycomb.
+    for row in range(5):
+        z=.96+row*.047
+        for col in range(11):
+            y=-.50+col*.10+(row%2)*.045
+            tube("Upper grille honeycomb rib",[(2.307,y,z),(2.309,y+.035,z+.022),
+                 (2.307,y+.07,z)],chrome,.0045)
+    # Running-horse badge represented as a crisp chrome pony mark.
+    tube("Chrome running horse emblem",[(2.322,-.11,1.08),(2.324,-.03,1.12),
+         (2.324,.08,1.10),(2.322,.15,1.13)],chrome,.018)
+    tube("Pony emblem legs",[(2.324,-.02,1.10),(2.326,.04,1.04),
+         (2.326,.11,1.05)],chrome,.012)
+
+    # 2018 facelift headlamp housings with three LED signature bars on each side.
+    for side in (-1,1):
+        y=side*.57
+        panel("Angular 2018 LED headlamp housing",[
+            (2.30,y-.20,1.12),(2.30,y+.20,1.12),
+            (2.24,y+.17,1.34),(2.24,y-.17,1.34)],dark)
+        for k in range(3):
+            yy=y+side*(k-1)*.075
+            tube("Triple LED headlight signature",[
+                (2.315,yy-.025,1.16),(2.32,yy,1.23),(2.285,yy+.018,1.31)],led,.012)
+        # 2018 GT hood extractor vents, one on each side of the centreline.
+        panel("Black hood heat extractor",[
+            (1.00,side*.28,1.455),(1.43,side*.28,1.445),
+            (1.40,side*.48,1.435),(.98,side*.48,1.445)],black)
+        for slot in range(4):
+            yslot=side*(.31+slot*.045)
+            tube("Hood vent louver",[(1.05,yslot,1.458),(1.35,yslot,1.448)],chrome,.006)
+        tube("Sculpted hood character crease",[(2.12,side*.18,1.30),
+             (1.65,side*.28,1.42),(.98,side*.37,1.455)],paint,.014)
+        # Front fender side vent and 5.0 badge.
+        panel("GT front fender side vent",[
+            (1.05,side*.925,1.08),(1.35,side*.925,1.08),
+            (1.31,side*.925,1.24),(1.08,side*.925,1.24)],black)
+        for slot in range(3):
+            x=1.12+slot*.075
+            tube("Fender vent slat",[(x,side*.94,1.10),(x+.035,side*.94,1.22)],chrome,.007)
+        text_badge("5.0",(1.30,side*.947,1.26),(math.radians(90),0,math.radians(90*side)),.105,chrome)
+
+        # Rear facelift tri-bar lamps and GT bumper details.
+        for bar in range(3):
+            yy=side*(.40+bar*.105)
+            tube("2018 sequential tri-bar tail lamp",[
+                (-2.315,yy,1.22),(-2.32,yy,1.34),(-2.30,yy+side*.035,1.39)],red,.025)
+        # Quad GT exhaust outlets, two per side.
+        for offset in (-.12,.12):
+            bpy.ops.mesh.primitive_cylinder_add(vertices=48,radius=.065,depth=.10,
+                location=(-2.30,side*(.48+offset),.70),rotation=(0,math.radians(90),0))
+            exhaust=bpy.context.object; exhaust.name="Polished quad GT exhaust tip"
+            exhaust.data.materials.append(chrome)
+            bevel=exhaust.modifiers.new("Rolled exhaust lip","BEVEL"); bevel.width=.012; bevel.segments=3
+
+    # Fastback roofline trim, rear deck spoiler and black rear diffuser.
+    tube("Fastback roof side trim",[(.72,-.68,1.53),(.48,-.67,1.84),
+         (.12,-.65,2.01),(-.34,-.65,2.02),(-.78,-.67,1.88),
+         (-1.12,-.65,1.48)],black,.012)
+    tube("GT rear spoiler blade",[(-1.88,-.72,1.42),(-2.02,0,1.48),(-1.88,.72,1.42)],black,.045)
+    for side in (-1,1):
+        tube("Rear spoiler pedestal",[(-1.82,side*.42,1.35),(-1.91,side*.42,1.45)],black,.025)
+    tube("Rear diffuser lower edge",[(-2.24,-.78,.52),(-2.34,0,.47),(-2.24,.78,.52)],black,.035)
+    text_badge("GT",(-2.325,-.10,1.15),(math.radians(90),0,math.radians(90)),.16,chrome)
+    # Triple Yellow has a warm saturated yellow tri-coat appearance.
+
 def add_area_light(name, location, energy, size, target):
     bpy.ops.object.light_add(type="AREA", location=location)
     light = bpy.context.object
@@ -276,7 +392,12 @@ def main():
                 if color and len(color) >= 3:
                     body_color = color
                     break
-        build_curved_car(body_color, plan.get("vehicle_profile"))
+        is_2018_s550 = "2018" in request_text and "mustang" in request_text
+        if is_2018_s550:
+            body_color = [1.0, 0.72, 0.025, 1.0]
+            build_2018_mustang_s550(body_color)
+        else:
+            build_curved_car(body_color, plan.get("vehicle_profile"))
     else:
         for spec in plan["objects"]:
             add_object(spec)
