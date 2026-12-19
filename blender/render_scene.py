@@ -112,6 +112,7 @@ def main():
     for spec in plan["objects"]:
         add_object(spec)
 
+    floor = None
     if plan.get("ground", True):
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.62))
         floor = bpy.context.object
@@ -165,7 +166,16 @@ def main():
     scene.render.image_settings.color_mode = "RGBA"
     bpy.ops.wm.save_as_mainfile(filepath=args.blend_out)
     bpy.ops.render.render(write_still=True)
-    bpy.ops.export_scene.gltf(filepath=args.glb_out, export_format="GLB")
+
+    # Keep the studio floor in the PNG render, but exclude it from the GLB.
+    # Otherwise the huge floor makes mobile viewers frame the floor, not the model.
+    bpy.ops.object.select_all(action="DESELECT")
+    if floor is not None:
+        bpy.data.objects.remove(floor, do_unlink=True)
+    for obj in bpy.context.scene.objects:
+        if obj.type == "MESH" and obj.name != "Studio ground":
+            obj.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=args.glb_out, export_format="GLB", use_selection=True)
 
 
 if __name__ == "__main__":
