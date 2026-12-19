@@ -71,7 +71,7 @@ def add_object(spec):
         modifier = obj.modifiers.new(name="Soft edges", type="BEVEL")
         modifier.width = spec["bevel"]
         modifier.segments = 3
-        modifier.affect = "EDGES" if hasattr(modifier, "affect") else None
+        if hasattr(modifier, "affect"):\n            modifier.affect = "EDGES"
         normals = obj.modifiers.new(name="Weighted corner normals", type="WEIGHTED_NORMAL")
         normals.keep_sharp = True
 
