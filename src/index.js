@@ -120,7 +120,7 @@ async function createBlenderJob(request, env) {
       type,name,location,rotation_degrees:rotation,scale,bevel,
       material:{color:mat,metallic:/paint|body|rim|chrome/i.test(name)?0.55:0.05,roughness:/tire|rubber/i.test(name)?0.82:0.32}
     });
-    if (/\\b(car|mustang|vehicle|truck|van|automobile)\\b/i.test(prompt)) {
+    if (/\b(car|mustang|vehicle|truck|van|automobile)\b/i.test(prompt)) {
       const black=[0.018,0.022,0.03,1], glass=[0.025,0.075,0.105,1], rubber=[0.012,0.014,0.018,1], chrome=[0.52,0.58,0.63,1];
       // A low, long muscle-car body. X is front-to-back, Y is left-to-right, Z is up.
       add("cube","Painted muscle car lower body",[0,0,0.91],[4.5,1.82,0.62],color);
@@ -155,13 +155,13 @@ async function createBlenderJob(request, env) {
       add("cube","Spoiler support left",[-1.95,-0.48,1.43],[0.07,0.07,0.22],chrome);
       add("cube","Spoiler support right",[-1.95,0.48,1.43],[0.07,0.07,0.22],chrome);
       add("cube","Interior dashboard",[-0.05,0,1.48],[0.55,1.25,0.18],black);
-    } else if (/\\b(house|home|cabin)\\b/i.test(prompt)) {
+    } else if (/\b(house|home|cabin)\b/i.test(prompt)) {
       const roof=[0.35,0.12,0.08,1],trim=[0.12,0.08,0.05,1];
       add("cube","House walls",[0,0,1],[2.6,2.2,2],color);
       add("cone","Roof",[0,0,2.55],[2.05,2.05,1.15],roof,[0,0,45]);
       add("cube","Front door",[1.31,0,0.72],[0.08,0.62,1.4],trim);
       for(const y of [-0.72,0.72]) add("cube","Window",[1.33,y,1.35],[0.06,0.55,0.58],[0.08,0.35,0.55,1]);
-    } else if (/\\b(tree|pine|oak)\\b/i.test(prompt)) {
+    } else if (/\b(tree|pine|oak)\b/i.test(prompt)) {
       add("cylinder","Tree trunk",[0,0,1],[0.35,0.35,2],[0.28,0.12,0.035,1]);
       add("sphere","Tree foliage",[0,0,2.65],[1.15,1.05,1.35],[0.08,0.38,0.1,1]);
     } else {
