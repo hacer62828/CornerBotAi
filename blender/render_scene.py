@@ -135,7 +135,7 @@ def sphere_detail(name, loc, scale, material):
     for p in obj.data.polygons: p.use_smooth=True
     return obj
 
-def build_curved_car(color, profile=None):
+def build_curved_car(color, profile=None, request_text=""):
     """Build a reference-guided vehicle from custom lofted surfaces and curved trim."""
     profile = profile or {}
     default_body = [
@@ -153,7 +153,18 @@ def build_curved_car(color, profile=None):
     wheel_radius = float(profile.get("wheel_radius", 0.405))
     wheel_width = float(profile.get("wheel_width", 0.155))
     paint=mat_new("Automotive metallic paint",color,0.68,0.2)
-    glass=mat_new("Deep tinted glass",(0.012,0.035,0.05),0.25,0.12)
+    glass=mat_new("Transparent automotive glazing",(0.12,0.17,0.20),0.05,0.08)
+    glass.node_tree.nodes.clear()
+    glass_out=glass.node_tree.nodes.new("ShaderNodeOutputMaterial")
+    glass_trans=glass.node_tree.nodes.new("ShaderNodeBsdfTransparent")
+    glass_surface=glass.node_tree.nodes.new("ShaderNodeBsdfPrincipled")
+    glass_surface.inputs["Base Color"].default_value=(0.12,0.17,0.20,1)
+    glass_surface.inputs["Roughness"].default_value=.08
+    glass_mix=glass.node_tree.nodes.new("ShaderNodeMixShader")
+    glass_mix.inputs[0].default_value=.10
+    glass.node_tree.links.new(glass_trans.outputs["BSDF"],glass_mix.inputs[1])
+    glass.node_tree.links.new(glass_surface.outputs["BSDF"],glass_mix.inputs[2])
+    glass.node_tree.links.new(glass_mix.outputs["Shader"],glass_out.inputs["Surface"])
     rubber=mat_new("Tyre rubber",(0.012,0.014,0.017),0,0.84)
     alloy=mat_new("Brushed forged alloy",(0.55,0.59,0.64),0.9,0.22)
     black=mat_new("Satin black trim",(0.018,0.02,0.025),0.2,0.32)
@@ -192,7 +203,7 @@ def build_curved_car(color, profile=None):
         sphere_detail("Flush chrome door handle",(-.25,side*.93,1.22),(.13,.025,.023),alloy)
         sphere_detail("Aerodynamic side mirror",(.67,side*.82,1.55),(.16,.12,.07),paint)
         for x in wheel_x_positions:
-            y=side*.87; z=.69
+            y=side*.87; z=wheel_radius
             bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=20,location=(x,y,z))
             tire=bpy.context.object; tire.name="Performance tyre"; tire.rotation_euler[0]=math.radians(90)
             tire.scale=(wheel_radius,wheel_radius,wheel_width); tire.data.materials.append(rubber)
@@ -215,38 +226,52 @@ def build_curved_car(color, profile=None):
             for i in range(17):
                 a=math.radians(15+i*150/16)
                 arch_radius = wheel_radius * 1.18
-                pts.append((x+arch_radius*math.cos(a),side*.91,.69+arch_radius*math.sin(a)))
+                pts.append((x+arch_radius*math.cos(a),side*.91,wheel_radius+arch_radius*math.sin(a)))
             tube("Rolled wheel arch",pts,paint,.022)
         tube("Hood power crease",[(2.0,side*.22,1.25),(1.4,side*.34,1.4),(.9,side*.4,1.43)],paint,.012)
         sphere_detail("LED headlamp",(2.12,side*.59,1.13),(.16,.23,.09),white)
         sphere_detail("Red tail lamp",(-2.12,side*.6,1.16),(.12,.23,.075),red)
         sphere_detail("Exhaust tip",(-2.24,side*.48,.72),(.06,.1,.06),alloy)
-        sphere_detail("Sport seat",(-.42,side*.34,1.43),(.25,.22,.38),leather)
-        sphere_detail("Seat headrest",(-.42,side*.34,1.77),(.18,.19,.16),leather)
+        sphere_detail("Sport seat cushion",(-.42,side*.29,1.13),(.25,.19,.11),leather)
+        sphere_detail("Sport seat back",(-.70,side*.29,1.32),(.15,.17,.27),leather)
+        sphere_detail("Seat headrest",(-.76,side*.29,1.52),(.13,.15,.10),leather)
+        tube("Seat support rail",[(-.72,side*.29,1.06),(-.28,side*.29,1.06)],black,.018)
     for z in (.79,.87,.95,1.03):
         tube("Front grille slat",[(2.28,-.38,z),(2.31,0,z),(2.28,.38,z)],alloy,.011)
     tube("Front splitter",[(2.22,-.78,.53),(2.34,0,.49),(2.22,.78,.53)],black,.04)
     tube("Rear diffuser",[(-2.2,-.75,.54),(-2.3,0,.49),(-2.2,.75,.54)],black,.03)
+    sphere_detail("Dashboard",(.42,0,1.28),(.25,.48,.12),black)
+    sphere_detail("Centre console",(-.05,0,1.14),(.62,.13,.09),leather)
+    bpy.ops.mesh.primitive_torus_add(major_segments=48,minor_segments=12,location=(.27,-.27,1.245),rotation=(0,math.radians(90),0))
+    steering=bpy.context.object; steering.name="Steering wheel"; steering.scale=(.13,.13,.02); steering.data.materials.append(leather)
+    for side in (-1,1):
+        tube("Mirror support",[(.62,side*.66,1.39),(.72,side*.78,1.43)],black,.018)
+        sphere_detail("Side mirror",(.74,side*.80,1.44),(.13,.09,.07),paint)
+    if "flag" in request_text:
+        flag=mat_new("Custom flag fabric",(.025,.12,.72),0,.72)
+        tube("Roof flag pole",[(-.10,0,2.02),(-.10,0,2.40)],alloy,.012)
+        fm=bpy.data.meshes.new("Optional roof flag mesh")
+        fm.from_pydata([(-.10,0,2.38),(-.10,0,2.12),(-.10,-.42,2.20),(-.10,-.42,2.40)],[],[(0,1,2,3)])
+        fm.materials.append(flag); fo=bpy.data.objects.new("Optional roof flag",fm); bpy.context.collection.objects.link(fo)
+        fs=fo.modifiers.new("Flag fabric thickness","SOLIDIFY"); fs.thickness=.006
 
 
-def build_2018_mustang_s550(color):
+def build_2018_mustang_s550(color, request_text=""):
     """Build a recognizable 2018 S550 Mustang GT fastback with modern proportions."""
     paint=mat_new("S550 Triple Yellow Metallic",color,.72,.19)
     black=mat_new("Gloss black",(.008,.01,.014),.18,.24)
-    glass=mat_new("Clear lightly tinted Mustang glass",(.42,.50,.56),0,.045)
-    glass_bs=glass.node_tree.nodes.get("Principled BSDF")
-    if glass_bs:
-        glass_bs.inputs["Base Color"].default_value=(.42,.50,.56,1)
-        glass_bs.inputs["Roughness"].default_value=.045
-        if "Transmission Weight" in glass_bs.inputs:
-            glass_bs.inputs["Transmission Weight"].default_value=.98
-        elif "Transmission" in glass_bs.inputs:
-            glass_bs.inputs["Transmission"].default_value=.98
-        if "Alpha" in glass_bs.inputs:
-            glass_bs.inputs["Alpha"].default_value=.22
-    glass.diffuse_color=(.42,.50,.56,.18)
-    if hasattr(glass,"surface_render_method"):
-        glass.surface_render_method="DITHERED"
+    glass=mat_new("Transparent lightly tinted Mustang glass",(.42,.50,.56),0,.045)
+    glass.node_tree.nodes.clear()
+    glass_out=glass.node_tree.nodes.new("ShaderNodeOutputMaterial")
+    glass_trans=glass.node_tree.nodes.new("ShaderNodeBsdfTransparent")
+    glass_surface=glass.node_tree.nodes.new("ShaderNodeBsdfPrincipled")
+    glass_surface.inputs["Base Color"].default_value=(.42,.50,.56,1)
+    glass_surface.inputs["Roughness"].default_value=.045
+    glass_mix=glass.node_tree.nodes.new("ShaderNodeMixShader")
+    glass_mix.inputs[0].default_value=.12
+    glass.node_tree.links.new(glass_trans.outputs["BSDF"],glass_mix.inputs[1])
+    glass.node_tree.links.new(glass_surface.outputs["BSDF"],glass_mix.inputs[2])
+    glass.node_tree.links.new(glass_mix.outputs["Shader"],glass_out.inputs["Surface"])
     leather=mat_new("Premium black leather interior",(.018,.021,.025),0,.34)
     interior_black=mat_new("Soft touch black cabin trim",(.008,.010,.013),0,.48)
     carbon=mat_new("Satin carbon interior trim",(.025,.029,.034),.35,.3)
@@ -375,31 +400,31 @@ def build_2018_mustang_s550(color):
         return ob
 
     cabin_box("Black carpet floor",(-.25,0,1.055),(1.8,1.02,.07),interior_black)
-    cabin_box("Leather transmission tunnel",(.02,0,1.13),(1.25,.20,.16),leather)
-    cabin_box("Rear parcel shelf",(-1.16,0,1.19),(.40,.98,.07),interior_black)
+    cabin_box("Leather transmission tunnel",(-.02,0,1.105),(1.12,.17,.12),leather)
+    cabin_box("Rear parcel shelf",(-1.16,0,1.16),(.38,.90,.055),interior_black)
     for side in (-1,1):
-        y=side*.25
-        cabin_box("GT leather seat cushion",(-.38,y,1.13),(.56,.38,.13),leather,.07)
-        back=cabin_box("Sculpted bucket seat back",(-.70,y,1.36),(.16,.36,.38),leather,.07)
+        y=side*.22
+        cabin_box("GT leather seat cushion",(-.43,y,1.085),(.48,.32,.11),leather,.045)
+        back=cabin_box("Sculpted bucket seat back",(-.70,y,1.255),(.13,.28,.30),leather,.045)
         back.rotation_euler[1]=math.radians(-8)
-        cabin_box("Integrated leather headrest",(-.77,y,1.57),(.18,.30,.14),leather,.06)
-        cabin_box("Seat centre insert",(-.70,y,1.36),(.025,.16,.25),carbon,.012)
-    cabin_box("S550 dashboard",(.69,0,1.39),(.34,1.12,.20),interior_black,.06)
-    cabin_box("Leather dashboard brow",(.54,0,1.48),(.18,1.08,.05),leather)
-    cabin_box("Infotainment display",(.49,0,1.40),(.025,.28,.16),carbon,.01)
-    cabin_box("Centre console",(.03,0,1.23),(.86,.30,.14),leather)
-    cabin_box("Gear selector",(.20,0,1.34),(.11,.10,.16),interior_black,.02)
+        cabin_box("Integrated leather headrest",(-.77,y,1.42),(.13,.23,.105),leather,.04)
+        cabin_box("Seat centre insert",(-.70,y,1.255),(.016,.12,.20),carbon,.008)
+    cabin_box("S550 dashboard",(.27,0,1.205),(.22,.94,.13),interior_black,.035)
+    cabin_box("Leather dashboard brow",(.20,0,1.265),(.12,.90,.03),leather,.012)
+    cabin_box("Infotainment display",(.12,0,1.235),(.018,.21,.095),carbon,.006)
+    cabin_box("Centre console",(-.08,0,1.15),(.68,.24,.09),leather,.025)
+    cabin_box("Gear selector",(.12,0,1.22),(.07,.07,.09),interior_black,.012)
     for side in (-1,1):
-        cabin_box("Black leather door card",(-.08,side*.54,1.22),(1.18,.055,.27),leather)
-        cabin_box("Door armrest",(-.12,side*.57,1.31),(.48,.07,.05),interior_black)
-    for y in (-.31,0,.31):
-        bpy.ops.mesh.primitive_cylinder_add(vertices=40,radius=.07,depth=.025,location=(.48,y,1.47),rotation=(0,math.radians(90),0))
+        cabin_box("Black leather door card",(-.18,side*.49,1.14),(.88,.04,.17),leather,.02)
+        cabin_box("Door armrest",(-.15,side*.515,1.22),(.34,.045,.03),interior_black,.01)
+    for y in (-.25,0,.25):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=40,radius=.05,depth=.018,location=(.19,y,1.285),rotation=(0,math.radians(90),0))
         bpy.context.object.name="Mustang instrument gauge"
         bpy.context.object.data.materials.append(black)
-    bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=16,location=(.43,-.28,1.30),rotation=(0,math.radians(90),0))
+    bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=16,location=(.19,-.25,1.235),rotation=(0,math.radians(90),0))
     steering=bpy.context.object; steering.name="Leather GT steering wheel"
-    steering.scale=(.17,.17,.025); steering.data.materials.append(leather)
-    sphere_detail("Steering wheel centre",(.43,-.28,1.30),(.035,.04,.04),chrome)
+    steering.scale=(.13,.13,.022); steering.data.materials.append(leather)
+    sphere_detail("Steering wheel centre",(.19,-.25,1.235),(.028,.032,.032),chrome)
 
     # Twin broad satin-black over-the-top stripes. Their height follows the
     # sculpted center crown of each body section so they sit on the paint,
@@ -491,6 +516,10 @@ def build_2018_mustang_s550(color):
     tube("GT decklid spoiler",[(-2.12,-.70,1.05),(-2.30,-.40,1.10),(-2.32,0,1.11),(-2.30,.40,1.10),(-2.12,.70,1.05)],black,.035)
     tube("Rear diffuser lower edge",[(-2.62,-.80,.30),(-2.70,0,.26),(-2.62,.80,.30)],black,.04)
     badge("CB",(-2.66,-.13,.95),(math.radians(90),0,math.radians(90)),.15,chrome)
+    if "flag" in request_text:
+        flag_mat=mat_new("Custom flag fabric",(.025,.12,.72),0,.72)
+        tube("Roof flag pole",[(-.10,0,1.60),(-.10,0,2.02)],chrome,.012)
+        panel("Optional roof flag",[(-.10,0,1.98),(-.10,0,1.72),(-.10,-.42,1.82),(-.10,-.42,2.04)],flag_mat,.006)
 
 def add_area_light(name, location, energy, size, target):
     bpy.ops.object.light_add(type="AREA", location=location)
@@ -518,7 +547,8 @@ def main():
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    vehicle = any(word in request_text for word in ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck"))
+    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+    vehicle = any(word in request_text for word in vehicle_words)
     if vehicle:
         body_color = [0.82, 0.035, 0.018, 1.0]
         if "yellow" in request_text or "gold" in request_text:
@@ -540,12 +570,13 @@ def main():
                 if color and len(color) >= 3:
                     body_color = color
                     break
-        is_2018_s550 = "2018" in request_text and "mustang" in request_text
+        is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
         if is_2018_s550:
-            body_color = [1.0, 0.72, 0.025, 1.0]
-            build_2018_mustang_s550(body_color)
+            if "yellow" not in request_text and "gold" not in request_text:
+                body_color = [1.0, 0.72, 0.025, 1.0]
+            build_2018_mustang_s550(body_color, request_text)
         else:
-            build_curved_car(body_color, plan.get("vehicle_profile"))
+            build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
     else:
         for spec in plan["objects"]:
             add_object(spec)
