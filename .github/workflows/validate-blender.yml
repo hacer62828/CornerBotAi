@@ -39,3 +39,71 @@ jobs:
           assert config["exports"]["BlenderRuntime"]["type"] == "durable-object"
           print("Wrangler configuration looks structurally valid.")
           PY
+      - name: Build Blender container image
+        run: docker build --pull -t cornerbot-blender-test ./blender
+      - name: Render a Blender smoke-test scene
+        run: |
+          docker run --detach --rm --name cornerbot-blender-test -p 8788:8788 cornerbot-blender-test
+          cleanup() {
+            docker stop cornerbot-blender-test >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8788/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8788/health
+
+          cat > /tmp/cornerbot-scene.json <<'JSON'
+          {
+            "scene": {
+              "title": "Corner Bot smoke test",
+              "description": "A simple beveled cube used to verify Blender rendering.",
+              "objects": [
+                {
+                  "type": "cube",
+                  "name": "Smoke test cube",
+                  "location": [0, 0, 0],
+                  "rotation_degrees": [0, 0, 0],
+                  "scale": [2, 2, 2],
+                  "bevel": 0.08,
+                  "material": {
+                    "color": [0.2, 0.5, 0.85, 1],
+                    "metallic": 0.1,
+                    "roughness": 0.4
+                  }
+                }
+              ],
+              "camera": {
+                "location": [7, -9, 7],
+                "target": [0, 0, 0]
+              },
+              "background_color": [0.018, 0.022, 0.03, 1],
+              "ground": true
+            }
+          }
+          JSON
+
+          curl --fail --silent --show-error \
+            -H 'content-type: application/json' \
+            --data-binary @/tmp/cornerbot-scene.json \
+            http://127.0.0.1:8788/generate \
+            -o /tmp/cornerbot-render-result.json
+
+          python - <<'PY'
+          import base64
+          import json
+          from pathlib import Path
+
+          result = json.loads(Path("/tmp/cornerbot-render-result.json").read_text())
+          png = base64.b64decode(result["previewPngBase64"], validate=True)
+          blend = base64.b64decode(result["blendFileBase64"], validate=True)
+
+          assert png.startswith(b"\\x89PNG\\r\\n\\x1a\\n"), "Blender did not return a valid PNG"
+          assert blend.startswith(b"BLENDER"), "Blender did not return a valid .blend project"
+          print(f"Rendered preview: {len(png)} bytes")
+          print(f"Saved .blend project: {len(blend)} bytes")
+          PY
