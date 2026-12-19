@@ -472,7 +472,7 @@ def build_2018_mustang_s550(color, request_text=""):
     stripe_color=(.004,.006,.009)
     import re
     stripe_names={"red":(.72,.018,.012),"blue":(.025,.12,.72),"black":(.018,.022,.028),"white":(.88,.9,.92),"yellow":(1.0,.62,.015),"green":(.025,.34,.07),"orange":(.95,.22,.025),"purple":(.28,.06,.55),"silver":(.55,.58,.62),"gold":(.72,.48,.08)}
-    stripe_match=re.search(r"secondary\\s+(?:color\\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
+    stripe_match=re.search(r"secondary\s+(?:color\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
     if stripe_match: stripe_color=stripe_names[stripe_match.group(1)]
     stripe_mat=mat_new("Secondary colour wide GT racing stripes",stripe_color,.48,.25)
     def add_stripes(name, stations, crown_offset=.015):
