@@ -44,39 +44,28 @@ jobs:
           python3 - <<'PY'
           import base64
           import json
-          import os
-          import urllib.request
-
-          job_id = os.environ["JOB_ID"]
-          base = os.environ["API_BASE"]
           with open("/tmp/cornerbot-preview.png", "rb") as file:
               preview = base64.b64encode(file.read()).decode("ascii")
           with open("/tmp/cornerbot-project.blend", "rb") as file:
               blend = base64.b64encode(file.read()).decode("ascii")
-          payload = json.dumps({
-              "previewPngBase64": preview,
-              "blendFileBase64": blend
-          }).encode("utf-8")
-          request = urllib.request.Request(
-              base + "/internal/blender/jobs/" + job_id + "/result",
-              data=payload,
-              headers={
-                  "Authorization": "Bearer " + job_id,
-                  "Content-Type": "application/json",
-                  "User-Agent": "curl/8.5.0"
-              },
-              method="POST"
-          )
-          try:
-              with urllib.request.urlopen(request, timeout=120) as response:
-                  print("Corner Bot accepted render:", response.status)
-                  print(response.read().decode("utf-8"))
-          except urllib.error.HTTPError as error:
-              print("Corner Bot upload rejected:", error.code, error.reason)
-              print("Response headers:", dict(error.headers))
-              print("Response body:", error.read().decode("utf-8", errors="replace")[:4000])
-              raise
+          with open("/tmp/cornerbot-payload.json", "w") as file:
+              json.dump({"previewPngBase64": preview, "blendFileBase64": blend}, file)
           PY
+
+          curl --fail-with-body --silent --show-error \
+            --retry 2 --max-time 120 \
+            --dump-header /tmp/cornerbot-upload-headers.txt \
+            --output /tmp/cornerbot-upload-response.txt \
+            --write-out "Upload HTTP status: %{http_code}\\n" \
+            -X POST \
+            -H "Authorization: Bearer $JOB_ID" \
+            -H "Content-Type: application/json" \
+            -H "User-Agent: curl/8.5.0" \
+            --data-binary @/tmp/cornerbot-payload.json \
+            "$API_BASE/internal/blender/jobs/$JOB_ID/result"
+
+          cat /tmp/cornerbot-upload-headers.txt
+          cat /tmp/cornerbot-upload-response.txt
 
       - name: Mark job failed if rendering failed
         if: failure()
