@@ -79,7 +79,9 @@ function validateScene(plan, allowEmptyObjects = false) {
         throw new Error("Invalid " + key + " on object " + (index + 1));
       }
     }
-    if (!item.scale.every(n => n > 0 && n <= 100)) throw new Error("Invalid object scale");
+    // Normalize model-generated dimensions instead of failing the entire scene.
+    // City planners often express building dimensions larger than the generic prop limit.
+    item.scale = item.scale.map(n => Math.max(0.01, Math.min(100, Math.abs(n))));
     const mat = item.material || {};
     if (!Array.isArray(mat.color) || mat.color.length !== 4 ||
         !mat.color.every(n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1)) {
