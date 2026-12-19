@@ -84,6 +84,120 @@ def add_object(spec):
     return obj
 
 
+def mat_new(name, color, metallic=0.0, roughness=0.4):
+    m = bpy.data.materials.new(name)
+    m.diffuse_color = (*color[:3], 1)
+    m.use_nodes = True
+    bs = m.node_tree.nodes.get("Principled BSDF")
+    if bs:
+        bs.inputs["Base Color"].default_value = (*color[:3], 1)
+        bs.inputs["Metallic"].default_value = metallic
+        bs.inputs["Roughness"].default_value = roughness
+        if "Coat Weight" in bs.inputs:
+            bs.inputs["Coat Weight"].default_value = 0.35
+    return m
+
+def loft_surface(name, stations, material, segments=40):
+    verts, faces = [], []
+    for x, width, bottom, top in stations:
+        mid, radius = (bottom + top) / 2, (top - bottom) / 2
+        for j in range(segments):
+            a = 2 * math.pi * j / segments
+            verts.append((x, width * math.cos(a), mid + radius * math.sin(a)))
+    for i in range(len(stations)-1):
+        for j in range(segments):
+            a=i*segments+j; b=i*segments+(j+1)%segments
+            c=(i+1)*segments+(j+1)%segments; d=(i+1)*segments+j
+            faces.append((a,b,c,d))
+    faces.append(tuple(reversed(range(segments))))
+    faces.append(tuple((len(stations)-1)*segments+j for j in range(segments)))
+    mesh=bpy.data.meshes.new(name+" mesh")
+    mesh.from_pydata(verts,[],faces); mesh.materials.append(material); mesh.update()
+    obj=bpy.data.objects.new(name,mesh); bpy.context.collection.objects.link(obj)
+    for p in mesh.polygons: p.use_smooth=True
+    sub=obj.modifiers.new("Smooth continuous surface","SUBSURF")
+    sub.levels=2; sub.render_levels=2
+    return obj
+
+def tube(name, points, material, radius=0.012):
+    data=bpy.data.curves.new(name,"CURVE"); data.dimensions="3D"
+    data.resolution_u=16; data.bevel_depth=radius; data.bevel_resolution=4
+    sp=data.splines.new("BEZIER"); sp.bezier_points.add(len(points)-1)
+    for bp, co in zip(sp.bezier_points,points):
+        bp.co=co; bp.handle_left_type="AUTO"; bp.handle_right_type="AUTO"
+    obj=bpy.data.objects.new(name,data); bpy.context.collection.objects.link(obj)
+    data.materials.append(material)
+    return obj
+
+def sphere_detail(name, loc, scale, material):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=40,ring_count=20,radius=1,location=loc)
+    obj=bpy.context.object; obj.name=name; obj.scale=scale; obj.data.materials.append(material)
+    for p in obj.data.polygons: p.use_smooth=True
+    return obj
+
+def build_curved_car(color):
+    """Build a sports coupe from custom lofted surfaces and curved trim."""
+    paint=mat_new("Automotive metallic paint",color,0.68,0.2)
+    glass=mat_new("Deep tinted glass",(0.012,0.035,0.05),0.25,0.12)
+    rubber=mat_new("Tyre rubber",(0.012,0.014,0.017),0,0.84)
+    alloy=mat_new("Brushed forged alloy",(0.55,0.59,0.64),0.9,0.22)
+    black=mat_new("Satin black trim",(0.018,0.02,0.025),0.2,0.32)
+    red=mat_new("Tail lamp lens",(0.65,0.008,0.012),0.25,0.16)
+    white=mat_new("LED headlamp lens",(0.8,0.9,1),0.2,0.12)
+    leather=mat_new("Interior leather",(0.025,0.02,0.018),0,0.6)
+    loft_surface("Sculpted one-piece body",[
+        (-2.3,.62,.68,1.22),(-2.15,.78,.58,1.35),(-1.85,.88,.52,1.43),
+        (-1.45,.92,.50,1.47),(-.95,.89,.51,1.43),(-.3,.86,.52,1.40),
+        (.4,.90,.52,1.43),(1.0,.92,.54,1.47),(1.55,.88,.56,1.43),
+        (1.98,.8,.60,1.35),(2.24,.66,.69,1.23)],paint,48)
+    loft_surface("Tapered curved cabin",[
+        (-1.18,.69,1.34,1.43),(-.96,.71,1.35,1.72),(-.64,.68,1.36,1.98),
+        (-.25,.65,1.36,2.04),(.22,.65,1.36,2.02),(.59,.68,1.36,1.82),
+        (.86,.69,1.36,1.48)],paint,40)
+    for side in (-1,1):
+        y=side*.67
+        tube("Front side window frame",[(.62,y,1.47),(.43,y,1.83),(.2,y,1.96),(-.2,y,1.96)],black,.022)
+        tube("Rear side window frame",[(-.2,y,1.96),(-.57,y,1.9),(-.87,y,1.67),(-1.1,y,1.46)],black,.022)
+        tube("Door shutline",[(.72,side*.91,1.34),(.65,side*.91,1.08),(.6,side*.91,.72),(-.72,side*.91,.66),(-.84,side*.91,1.3)],black,.009)
+        tube("Lower rocker trim",[(1.0,side*.91,.57),(.35,side*.92,.52),(-.55,side*.92,.52),(-1.0,side*.9,.57)],black,.03)
+        sphere_detail("Flush chrome door handle",(-.25,side*.93,1.22),(.13,.025,.023),alloy)
+        sphere_detail("Aerodynamic side mirror",(.67,side*.82,1.55),(.16,.12,.07),paint)
+        for x in (-1.43,1.43):
+            y=side*.87; z=.69
+            bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=20,location=(x,y,z))
+            tire=bpy.context.object; tire.name="Performance tyre"; tire.rotation_euler[0]=math.radians(90)
+            tire.scale=(.405,.405,.155); tire.data.materials.append(rubber)
+            for p in tire.data.polygons: p.use_smooth=True
+            bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=12,location=(x,y+side*.11,z))
+            rim=bpy.context.object; rim.name="Forged alloy rim"; rim.rotation_euler[0]=math.radians(90)
+            rim.scale=(.29,.29,.025); rim.data.materials.append(alloy)
+            for p in rim.data.polygons: p.use_smooth=True
+            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.25,depth=.035,location=(x,y+side*.1,z),rotation=(math.radians(90),0,0))
+            disc=bpy.context.object; disc.name="Ventilated brake disc"; disc.data.materials.append(alloy)
+            for k in range(5):
+                a=2*math.pi*k/5
+                tube("Swept alloy wheel spoke",[
+                    (x+.055*math.cos(a),y+side*.14,z+.055*math.sin(a)),
+                    (x+.17*math.cos(a+.12),y+side*.14,z+.17*math.sin(a+.12)),
+                    (x+.27*math.cos(a+.2),y+side*.14,z+.27*math.sin(a+.2))],alloy,.02)
+            sphere_detail("Wheel hub",(x,y+side*.15,z),(.06,.025,.06),black)
+        for x in (-1.43,1.43):
+            pts=[]
+            for i in range(17):
+                a=math.radians(15+i*150/16)
+                pts.append((x+.48*math.cos(a),side*.91,.69+.48*math.sin(a)))
+            tube("Rolled wheel arch",pts,paint,.022)
+        tube("Hood power crease",[(2.0,side*.22,1.25),(1.4,side*.34,1.4),(.9,side*.4,1.43)],paint,.012)
+        sphere_detail("LED headlamp",(2.12,side*.59,1.13),(.16,.23,.09),white)
+        sphere_detail("Red tail lamp",(-2.12,side*.6,1.16),(.12,.23,.075),red)
+        sphere_detail("Exhaust tip",(-2.24,side*.48,.72),(.06,.1,.06),alloy)
+        sphere_detail("Sport seat",(-.42,side*.34,1.43),(.25,.22,.38),leather)
+        sphere_detail("Seat headrest",(-.42,side*.34,1.77),(.18,.19,.16),leather)
+    for z in (.79,.87,.95,1.03):
+        tube("Front grille slat",[(2.28,-.38,z),(2.31,0,z),(2.28,.38,z)],alloy,.011)
+    tube("Front splitter",[(2.22,-.78,.53),(2.34,0,.49),(2.22,.78,.53)],black,.04)
+    tube("Rear diffuser",[(-2.2,-.75,.54),(-2.3,0,.49),(-2.2,.75,.54)],black,.03)
+
 def add_area_light(name, location, energy, size, target):
     bpy.ops.object.light_add(type="AREA", location=location)
     light = bpy.context.object
@@ -109,8 +223,19 @@ def main():
             if block.users == 0:
                 datablocks.remove(block)
 
-    for spec in plan["objects"]:
-        add_object(spec)
+    request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
+    vehicle = any(word in request_text for word in ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck"))
+    if vehicle:
+        body_color = [0.82, 0.035, 0.018, 1.0]
+        for spec in plan.get("objects", []):
+            color = spec.get("material", {}).get("color")
+            if color and len(color) >= 3:
+                body_color = color
+                break
+        build_curved_car(body_color)
+    else:
+        for spec in plan["objects"]:
+            add_object(spec)
 
     floor = None
     if plan.get("ground", True):
