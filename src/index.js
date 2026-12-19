@@ -191,11 +191,11 @@ async function findCommonsReferences(prompt) {
 }
 
 async function findCommonsPhotoCollection(prompt) {
-  const clean = prompt.replace(/\\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\\b/gi, " ").replace(/\\s+/g," ").trim() || prompt;
-  const terms = clean.replace(/\\b(19|20)\\d{2}\\b/g,"").trim();
+  const clean = prompt.replace(/\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\b/gi, " ").replace(/\s+/g," ").trim() || prompt;
+  const terms = clean.replace(/\b(19|20)\d{2}\b/g,"").trim();
   const base = terms || clean;
-  const normalized = base.replace(/\\bTT\\b/gi,"").replace(/\\bSSC\\b/gi,"").replace(/\\s+/g," ").trim();
-  const variants = [...new Set([base, normalized, base.replace(/\\bTT\\b/gi,"").trim(), base.replace(/\\bSSC\\b/gi,"").trim(), "SSC Aero", "SSC Ultimate Aero", "Ultimate Aero"].filter(Boolean))];
+  const normalized = base.replace(/\bTT\b/gi,"").replace(/\bSSC\b/gi,"").replace(/\s+/g," ").trim();
+  const variants = [...new Set([base, normalized, base.replace(/\bTT\b/gi,"").trim(), base.replace(/\bSSC\b/gi,"").trim(), "SSC Aero", "SSC Ultimate Aero", "Ultimate Aero"].filter(Boolean))];
   const views = [
     {view:"Exterior · front",kind:"exterior",suffix:"front"},
     {view:"Exterior · side",kind:"exterior",suffix:"side"},
