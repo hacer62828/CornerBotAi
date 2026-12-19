@@ -216,9 +216,18 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     // empty completion for multimodal messages; a text-only retry keeps the
     // request usable instead of repeating the same empty response.
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
-      prompt: SCENE_PROMPT + "\\nYour previous response was empty or invalid. Return exactly one complete JSON object matching the schema. No markdown or explanation. Include vehicle_profile for vehicles.\\nUser request: " + prompt + "\\nExisting scene: " + JSON.stringify(existing || null),
-      max_tokens: 6000,
-      temperature: 0,
+      messages: [
+        {
+          role: "system",
+          content: SCENE_PROMPT + "\nThe previous vision response was empty or invalid. Create a complete scene plan from the text description alone. Return exactly one valid JSON object matching the schema. Do not use markdown or explanations. Include vehicle_profile for every vehicle."
+        },
+        {
+          role: "user",
+          content: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null) + "\nReturn only the complete JSON scene plan."
+        }
+      ],
+      max_tokens: 4096,
+      temperature: 0.1,
       chat_template_kwargs: { enable_thinking: false },
       response_format: { type: "json_object" }
     });
