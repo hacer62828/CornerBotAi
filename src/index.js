@@ -212,6 +212,9 @@ async function submit3DJob(request, env) {
   } catch {
     return json({ error: { message: "Request body must be valid JSON" } }, 400);
   }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ error: { message: "Request body must be a JSON object" } }, 400);
+  }
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > MAX_PROMPT_CHARS) {
