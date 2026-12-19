@@ -1,6 +1,42 @@
 name = "cornerbot-ai-api"
 main = "src/index.js"
-compatibility_date = "2026-12-15"
+compatibility_date = "2026-12-19"
+upload_source_maps = true
 
 [ai]
 binding = "AI"
+
+# Each project gets its own on-demand Blender container. The saved .blend files
+# and previews live in R2, so the container may sleep between jobs.
+[[containers]]
+class_name = "BlenderRuntime"
+scheduling_policy = "durable_object"
+max_instances = 2
+
+[containers.images.base]
+dockerfile = "./blender/Dockerfile"
+
+[[durable_objects.bindings]]
+name = "BLENDER_RUNTIME"
+class_name = "BlenderRuntime"
+
+[exports.BlenderRuntime]
+type = "durable-object"
+storage = "sqlite"
+
+[[r2_buckets]]
+binding = "BLENDER_FILES"
+bucket_name = "cornerbot-blender-projects"
+
+[[queues.producers]]
+binding = "BLENDER_JOBS"
+queue = "cornerbot-blender-jobs"
+
+[[queues.consumers]]
+queue = "cornerbot-blender-jobs"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 3
+retry_delay = 30
+max_concurrency = 1
+dead_letter_queue = "cornerbot-blender-jobs-dlq"
