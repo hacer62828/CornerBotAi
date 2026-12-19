@@ -260,11 +260,13 @@ def main():
             body_color = [0.025, 0.34, 0.07, 1.0]
         elif "red" in request_text:
             body_color = [0.72, 0.018, 0.012, 1.0]
-        for spec in plan.get("objects", []):
-            color = spec.get("material", {}).get("color")
-            if color and len(color) >= 3:
-                body_color = color
-                break
+        requested_color = any(word in request_text for word in ("yellow", "gold", "blue", "black", "white", "green", "red"))
+        if not requested_color:
+            for spec in plan.get("objects", []):
+                color = spec.get("material", {}).get("color")
+                if color and len(color) >= 3:
+                    body_color = color
+                    break
         build_curved_car(body_color)
     else:
         for spec in plan["objects"]:
