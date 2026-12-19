@@ -248,7 +248,7 @@ def build_2018_mustang_s550(color):
 
     # Replace the generic coupe's simple lamps and grille with 2018 GT fascia details.
     for obj in list(bpy.data.objects):
-        if obj.name in {"LED headlamp","Red tail lamp","Front grille slat","Hood power crease"}:
+        if obj.name.startswith(("LED headlamp","Red tail lamp","Front grille slat","Hood power crease")):
             bpy.data.objects.remove(obj,do_unlink=True)
 
     paint=mat_new("2018 Triple Yellow Tri-Coat",color,.72,.18)
