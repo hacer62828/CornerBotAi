@@ -105,7 +105,13 @@ def loft_surface(name, stations, material, segments=40):
             a = 2 * math.pi * j / segments
             verts.append((x, width * math.cos(a), mid + radius * math.sin(a)))
     for i in range(len(stations)-1):
+        xmid=(stations[i][0]+stations[i+1][0])*.5
         for j in range(segments):
+            # Leave true upper side-window apertures in both the body shell
+            # and cabin shell; glazing is added as a separate transparent part.
+            upper_side_window = (-1.05 <= xmid <= .65) and (3 <= j <= 8 or segments-8 <= j <= segments-3)
+            if upper_side_window:
+                continue
             a=i*segments+j; b=i*segments+(j+1)%segments
             c=(i+1)*segments+(j+1)%segments; d=(i+1)*segments+j
             faces.append((a,b,c,d))
