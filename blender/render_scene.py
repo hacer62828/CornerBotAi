@@ -157,6 +157,22 @@ def sphere_detail(name, loc, scale, material):
     for p in obj.data.polygons: p.use_smooth=True
     return obj
 
+def panel(name, points, material, thickness=0.012):
+    """Create a small solid polygon panel from ordered 3D points."""
+    mesh = bpy.data.meshes.new(name + " mesh")
+    mesh.from_pydata(points, [], [tuple(range(len(points)))])
+    mesh.materials.append(material)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    solidify = obj.modifiers.new("Panel thickness", "SOLIDIFY")
+    solidify.thickness = thickness
+    bevel = obj.modifiers.new("Soft panel edges", "BEVEL")
+    bevel.width = min(thickness * 0.35, 0.008)
+    bevel.segments = 3
+    return obj
+
+
 def build_curved_car(color, profile=None, request_text=""):
     """Build a reference-guided vehicle from custom lofted surfaces and curved trim."""
     profile = profile or {}
