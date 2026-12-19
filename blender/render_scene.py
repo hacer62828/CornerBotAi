@@ -109,7 +109,7 @@ def loft_surface(name, stations, material, segments=40):
         for j in range(segments):
             # Leave true upper side-window apertures in both the body shell
             # and cabin shell; glazing is added as a separate transparent part.
-            upper_side_window = (-1.05 <= xmid <= .65) and (3 <= j <= 8 or segments-8 <= j <= segments-3)
+            upper_side_window = ("cabin" in name.lower()) and (-1.05 <= xmid <= .65) and (3 <= j <= 8 or segments-8 <= j <= segments-3)
             if upper_side_window:
                 continue
             a=i*segments+j; b=i*segments+(j+1)%segments
@@ -161,7 +161,15 @@ def build_curved_car(color, profile=None, request_text=""):
     wheel_x_positions = [-1.42, 1.42] if is_ssc_aero else (profile.get("wheel_x_positions") or [-1.43, 1.43])
     wheel_radius = float(.37 if is_ssc_aero else profile.get("wheel_radius", 0.405))
     wheel_width = float(.22 if is_ssc_aero else profile.get("wheel_width", 0.155))
-    paint=mat_new("Automotive metallic paint",color,0.68,0.2)
+    primary=color[:3]
+    secondary=(.025,.035,.05)
+    import re
+    color_names={"red":(.72,.018,.012),"blue":(.025,.12,.72),"black":(.018,.022,.028),"white":(.88,.9,.92),"yellow":(1.0,.62,.015),"green":(.025,.34,.07),"orange":(.95,.22,.025),"purple":(.28,.06,.55),"silver":(.55,.58,.62),"gold":(.72,.48,.08)}
+    match=re.search(r"secondary\\s+(?:color\\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
+    if match: secondary=color_names[match.group(1)]
+    elif "secondary" in request_text and "white" in request_text: secondary=color_names["white"]
+    paint=mat_new("Automotive primary metallic paint",primary,0.72,0.24)
+    accent=mat_new("Automotive secondary accent paint",secondary,0.62,0.27)
     glass=mat_new("Transparent automotive glazing",(0.12,0.17,0.20),0.05,0.08)
     glass.node_tree.nodes.clear()
     glass_out=glass.node_tree.nodes.new("ShaderNodeOutputMaterial")
@@ -170,7 +178,7 @@ def build_curved_car(color, profile=None, request_text=""):
     glass_surface.inputs["Base Color"].default_value=(0.12,0.17,0.20,1)
     glass_surface.inputs["Roughness"].default_value=.08
     glass_mix=glass.node_tree.nodes.new("ShaderNodeMixShader")
-    glass_mix.inputs[0].default_value=.10
+    glass_mix.inputs[0].default_value=.025
     glass.node_tree.links.new(glass_trans.outputs["BSDF"],glass_mix.inputs[1])
     glass.node_tree.links.new(glass_surface.outputs["BSDF"],glass_mix.inputs[2])
     glass.node_tree.links.new(glass_mix.outputs["Shader"],glass_out.inputs["Surface"])
@@ -182,6 +190,15 @@ def build_curved_car(color, profile=None, request_text=""):
     leather=mat_new("Interior leather",(0.025,0.02,0.018),0,0.6)
     loft_surface("Sculpted one-piece body", body_stations, paint, 48)
     loft_surface("Tapered curved cabin", cabin_stations, paint, 40)
+    # Twin subtle secondary-colour aero stripes follow the bonnet and rear deck.
+    for stripe_y in (-.19,.19):
+        tube("Secondary colour body stripe",[(2.24,stripe_y,.84),(1.72,stripe_y,.99),(.95,stripe_y,1.01),(.35,stripe_y,.99),(-.55,stripe_y,.98),(-1.72,stripe_y,.98),(-2.28,stripe_y,.83)],accent,.026)
+    # Fine, restrained paint imperfections catch the studio lights without looking damaged.
+    scratch=mat_new("Subtle clearcoat micro-scratch",(.22,.23,.24),.35,.38)
+    for side in (-1,1):
+        for k in range(7):
+            x=-1.35+k*.34
+            tube("Fine clearcoat micro scratch",[(x,side*.925,.77+k*.012),(x+.055,side*.927,.775+k*.012)],scratch,.0012)
     # Front and rear windscreen surfaces follow the sloping cabin pillars.
     for glass_name, coords in [
         ("Curved front windscreen",[(.72,-.61,1.47),(.59,-.48,1.76),(.59,.48,1.76),(.72,.61,1.47)]),
@@ -291,7 +308,7 @@ def build_2018_mustang_s550(color, request_text=""):
     glass_surface.inputs["Base Color"].default_value=(.42,.50,.56,1)
     glass_surface.inputs["Roughness"].default_value=.045
     glass_mix=glass.node_tree.nodes.new("ShaderNodeMixShader")
-    glass_mix.inputs[0].default_value=.12
+    glass_mix.inputs[0].default_value=.025
     glass.node_tree.links.new(glass_trans.outputs["BSDF"],glass_mix.inputs[1])
     glass.node_tree.links.new(glass_surface.outputs["BSDF"],glass_mix.inputs[2])
     glass.node_tree.links.new(glass_mix.outputs["Shader"],glass_out.inputs["Surface"])
@@ -556,6 +573,65 @@ def add_area_light(name, location, energy, size, target):
     return light
 
 
+
+def build_city(request_text):
+    """Create a coherent procedural city block with roads, towers and facade detail."""
+    import random
+    rng = random.Random(62828)
+    road = mat_new("Asphalt",(.045,.052,.061),0,.92)
+    concrete = mat_new("Sidewalk concrete",(.28,.29,.30),0,.82)
+    glass = mat_new("Tower curtain-wall glass",(.035,.12,.19),.38,.19)
+    steel = mat_new("Facade steel",(.16,.19,.22),.72,.3)
+    warm = mat_new("Lit office windows",(.95,.62,.22),.12,.28)
+    white = mat_new("Road markings",(.82,.83,.78),0,.7)
+    def cube(name,loc,scale,mat,bevel=0):
+        bpy.ops.mesh.primitive_cube_add(size=1,location=loc)
+        ob=bpy.context.object; ob.name=name; ob.dimensions=scale
+        bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+        ob.data.materials.append(mat)
+        if bevel:
+            mod=ob.modifiers.new("Architectural edge bevel","BEVEL"); mod.width=bevel; mod.segments=2
+        return ob
+    cube("City asphalt avenue",(0,0,-.12),(92,18,.24),road)
+    for y in (-10.5,10.5):
+        cube("Raised city sidewalk",(0,y,.02),(92,3,.28),concrete,.06)
+    for x in range(-40,45,10):
+        cube("Lane divider",(x,0,.012),(4,.16,.025),white)
+    for side in (-1,1):
+        for index,x in enumerate(range(-36,37,12)):
+            width=rng.uniform(6,9); depth=rng.uniform(7,11)
+            height=rng.uniform(13,48)
+            y=side*rng.uniform(17,21)
+            base=.1
+            cube("Skyscraper structural core",(x,y,base+height/2),(width,depth,height),steel,.12)
+            # Four facade faces are tiled with inset window panels, attached to the tower envelope.
+            floors=max(5,int(height/3.2))
+            cols=max(3,int(width/1.35))
+            for floor in range(floors):
+                z=base+1.5+floor*3.0
+                for col in range(cols):
+                    wx=x-width/2+.65+col*(width-1.3)/max(1,cols-1)
+                    for face_y in (y-depth/2-.012,y+depth/2+.012):
+                        cube("Skyscraper facade window",(wx,face_y,z),(.72,.035,1.65),warm if rng.random()<.035 else glass)
+            for floor in range(floors):
+                z=base+1.5+floor*3.0
+                for col in range(3):
+                    wy=y-depth/2+.8+col*(depth-1.6)/2
+                    for face_x in (x-width/2-.012,x+width/2+.012):
+                        cube("Tower side window",(face_x,wy,z),(.035,.72,1.65),glass)
+            cube("Skyscraper rooftop crown",(x,y,base+height+.45),(width+.35,depth+.35,.9),steel,.08)
+            if height>30:
+                cube("Rooftop antenna mast",(x,y,base+height+2.2),(.12,.12,3.5),steel)
+    # Streetlights are built from poles and attached lamp heads.
+    for x in range(-35,36,14):
+        for side in (-1,1):
+            y=side*9.2
+            tube("Streetlight pole",[(x,y,.1),(x,y,5.2),(x,y-side*1.1,5.5)],steel,.065)
+            sphere_detail("Streetlight lamp",(x,y-side*1.1,5.5),(.24,.12,.09),warm)
+    if "night" in request_text:
+        bpy.context.scene.world.color=(.008,.012,.025)
+
+
 def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
@@ -571,8 +647,11 @@ def main():
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
     vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+    city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
     vehicle = any(word in request_text for word in vehicle_words)
-    if vehicle:
+    if city:
+        build_city(request_text)
+    elif vehicle:
         body_color = [0.82, 0.035, 0.018, 1.0]
         if "yellow" in request_text or "gold" in request_text:
             body_color = [1.0, 0.62, 0.015, 1.0]
@@ -619,7 +698,10 @@ def main():
         floor.data.materials.append(floor_material)
 
     camera_spec = plan.get("camera", {})
-    if is_2018_s550:
+    if city:
+        camera_location = [58,-72,58]
+        camera_target = [0,0,10]
+    elif is_2018_s550:
         # Fixed automotive three-quarter hero view: low enough to read the
         # Mustang hood, grille, roofline and wheel stance in the square preview.
         camera_location = [7.4, -8.8, 3.65]
