@@ -17,8 +17,8 @@ return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","ca
 const BLENDER_REPO = "hacer62828/CornerBotAi";
 const BLENDER_WORKFLOW = "blender-render.yml";
 const MAX_PROMPT_CHARS = 1600;
-const MAX_BLEND_BYTES = 12 * 1024 * 1024;
-const MAX_PNG_BYTES = 4 * 1024 * 1024;
+const MAX_BLEND_BYTES = 24 * 1024 * 1024;
+const MAX_PNG_BYTES = 8 * 1024 * 1024;
 const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SCENE_PROMPT = "You are an expert 3D artist. The user may give a very short description such as car, house, tree, chair, or red cube. NEVER reject a prompt for being simple or missing details. Infer sensible proportions, colors, materials, and recognizable details. Return ONLY valid JSON with this exact shape: {title:string,description:string,objects:[{type:cube|cylinder|sphere|cone|torus|plane|text,name:string,location:[x,y,z],rotation_degrees:[x,y,z],scale:[x,y,z],bevel:number,material:{color:[r,g,b,a],metallic:number,roughness:number},text?:string}],camera:{location:[x,y,z],target:[x,y,z]},background_color:[r,g,b,a],ground:boolean}. Use 1-30 objects and only listed types. Every object must include every required field and material. Vectors contain exactly 3 finite numbers. Scale is positive and <=100. Colors and metallic/roughness are 0..1. Bevel is 0..0.5. For cars include body, cabin, four wheels, windows and lights. For houses include walls, roof, door and windows. For trees include trunk and foliage. For other requests create a recognizable approximation from primitives. Set ground=true and frame the whole model with the camera. If an existing scene is supplied, preserve its design and apply the edit. Do not ask questions; make reasonable choices.";
 function modelPage() {
