@@ -35,9 +35,9 @@ function parseSceneJson(value) {
   if (start < 0 || end <= start) throw new Error("Scene planner did not return JSON");
   return JSON.parse(value.slice(start, end + 1));
 }
-function validateScene(plan) {
+function validateScene(plan, allowEmptyObjects = false) {
   if (!plan || typeof plan !== "object" || Array.isArray(plan) || typeof plan.title !== "string" ||
-      !plan.title.trim() || !Array.isArray(plan.objects) || plan.objects.length < 1 || plan.objects.length > 64) {
+      !plan.title.trim() || !Array.isArray(plan.objects) || (!allowEmptyObjects && plan.objects.length < 1) || plan.objects.length > 64) {
     throw new Error("Scene planner returned an invalid scene");
   }
   const allowed = new Set(["cube", "cylinder", "sphere", "cone", "torus", "plane", "text"]);
@@ -191,8 +191,9 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       max_tokens: 6000,
       temperature: 0.1
     });
-    plan = validateScene(parseSceneJson(retry.response || retry.output_text || retry.result?.response || ""));
+    plan = validateScene(parseSceneJson(retry.response || retry.output_text || retry.result?.response || ""), true);
   }
+  if (isVehicleRequest && !plan.vehicle_profile) throw new Error("Vision planner did not provide the required vehicle geometry profile");
   plan.request = prompt;
   plan.references = references.map(({ title, pageUrl, license, author }) => ({ title, pageUrl, license, author }));
   plan.referenceImageCount = content.filter(part => part.type === "image_url").length;
