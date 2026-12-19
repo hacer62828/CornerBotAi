@@ -233,18 +233,18 @@ def build_2018_mustang_s550(color):
     """Build a recognizable 2018 S550 Mustang GT fastback with modern proportions."""
     paint=mat_new("Ford Triple Yellow Tri-Coat",color,.68,.2)
     black=mat_new("Gloss black",(.008,.01,.014),.18,.24)
-    glass=mat_new("Transparent tinted automotive glass",(.20,.25,.29),0,.06)
+    glass=mat_new("Clear lightly tinted Mustang glass",(.42,.50,.56),0,.045)
     glass_bs=glass.node_tree.nodes.get("Principled BSDF")
     if glass_bs:
-        glass_bs.inputs["Base Color"].default_value=(.24,.30,.34,1)
-        glass_bs.inputs["Roughness"].default_value=.06
+        glass_bs.inputs["Base Color"].default_value=(.42,.50,.56,1)
+        glass_bs.inputs["Roughness"].default_value=.045
         if "Transmission Weight" in glass_bs.inputs:
-            glass_bs.inputs["Transmission Weight"].default_value=.92
+            glass_bs.inputs["Transmission Weight"].default_value=.98
         elif "Transmission" in glass_bs.inputs:
-            glass_bs.inputs["Transmission"].default_value=.92
+            glass_bs.inputs["Transmission"].default_value=.98
         if "Alpha" in glass_bs.inputs:
             glass_bs.inputs["Alpha"].default_value=.22
-    glass.diffuse_color=(.24,.30,.34,.22)
+    glass.diffuse_color=(.42,.50,.56,.18)
     if hasattr(glass,"surface_render_method"):
         glass.surface_render_method="DITHERED"
     leather=mat_new("Premium black leather interior",(.018,.021,.025),0,.34)
@@ -330,7 +330,7 @@ def build_2018_mustang_s550(color):
         tube("Door seam",[(.72,side*.98,1.02),(.66,side*1.00,.72),(.56,side*1.00,.36),(-.98,side*.99,.34),(-1.08,side*.96,1.02)],black,.008)
         tube("Side skirt",[(.96,side*.99,.34),(.25,side*1.01,.29),(-.72,side*1.00,.29),(-1.12,side*.96,.35)],black,.028)
         sphere_detail("Flush door handle",(-.34,side*1.005,.93),(.12,.018,.022),chrome)
-        sphere_detail("S550 mirror",(.76,side*.64,1.30),(.15,.12,.075),paint)
+        sphere_detail("S550 mirror",(.76,side*.84,1.29),(.14,.13,.085),paint)
 
         # Large 19-inch wheels and visible five-spoke GT rims.
         for x in (-1.52,1.48):
@@ -385,12 +385,12 @@ def build_2018_mustang_s550(color):
     cabin_box("Leather transmission tunnel",(.02,0,1.13),(1.25,.20,.16),leather)
     cabin_box("Rear parcel shelf",(-1.16,0,1.19),(.40,.98,.07),interior_black)
     for side in (-1,1):
-        y=side*.29
-        cabin_box("GT leather seat cushion",(-.38,y,1.19),(.62,.42,.17),leather,.07)
-        back=cabin_box("Sculpted bucket seat back",(-.70,y,1.43),(.20,.43,.53),leather,.07)
+        y=side*.25
+        cabin_box("GT leather seat cushion",(-.38,y,1.13),(.56,.38,.13),leather,.07)
+        back=cabin_box("Sculpted bucket seat back",(-.70,y,1.36),(.16,.36,.38),leather,.07)
         back.rotation_euler[1]=math.radians(-8)
-        cabin_box("Integrated leather headrest",(-.77,y,1.76),(.20,.34,.19),leather,.06)
-        cabin_box("Seat centre insert",(-.70,y,1.44),(.035,.18,.32),carbon,.012)
+        cabin_box("Integrated leather headrest",(-.77,y,1.57),(.18,.30,.14),leather,.06)
+        cabin_box("Seat centre insert",(-.70,y,1.36),(.025,.16,.25),carbon,.012)
     cabin_box("S550 dashboard",(.69,0,1.39),(.34,1.12,.20),interior_black,.06)
     cabin_box("Leather dashboard brow",(.54,0,1.48),(.18,1.08,.05),leather)
     cabin_box("Infotainment display",(.49,0,1.40),(.025,.28,.16),carbon,.01)
@@ -403,10 +403,10 @@ def build_2018_mustang_s550(color):
         bpy.ops.mesh.primitive_cylinder_add(vertices=40,radius=.07,depth=.025,location=(.48,y,1.47),rotation=(0,math.radians(90),0))
         bpy.context.object.name="Mustang instrument gauge"
         bpy.context.object.data.materials.append(black)
-    bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=16,location=(.43,-.31,1.39),rotation=(0,math.radians(90),0))
+    bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=16,location=(.43,-.28,1.30),rotation=(0,math.radians(90),0))
     steering=bpy.context.object; steering.name="Leather GT steering wheel"
-    steering.scale=(.15,.15,.035); steering.data.materials.append(leather)
-    sphere_detail("Steering wheel centre",(.43,-.31,1.39),(.035,.045,.045),chrome)
+    steering.scale=(.17,.17,.025); steering.data.materials.append(leather)
+    sphere_detail("Steering wheel centre",(.43,-.28,1.30),(.035,.04,.04),chrome)
 
     # Twin satin-black over-the-top stripes following hood, roof and rear deck.
     stripe_mat=mat_new("Satin black GT racing stripes",(.006,.008,.011),.12,.31)
