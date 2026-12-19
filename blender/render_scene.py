@@ -813,7 +813,8 @@ def add_photo_collection(plan):
         label=bpy.context.object;label.name="Photo label";label.data.body=(str(photo.get("view","Photo"))+" · "+str(photo.get("title","")))[:72];label.data.size=.16;label.data.extrude=.001;label.data.materials.append(label_mat)
         bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.48),rotation=(math.radians(90),0,0))
         source=bpy.context.object;source.name="Photo source and license";source.data.body=(str(photo.get("license","See source page"))+" · "+str(photo.get("author","")))[:90];source.data.size=.075;source.data.materials.append(source_mat)
-\ndef main():
+
+def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
 
