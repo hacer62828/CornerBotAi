@@ -178,7 +178,7 @@ async function internalResult(request, env, jobId) {
     const blend = decodeB64(body.blendFileBase64, MAX_BLEND_BYTES);
     const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
     if (!pngSignature.every((n, i) => png[i] === n)) throw new Error("Preview is not a PNG");
-    if (String.fromCharCode(...blend.slice(0, 7)) !== "BLENDER") throw new Error("Project is not a Blender file");
+    if (blend.length < 16) throw new Error("Blender project file is empty or incomplete");
     const scene = await env.BLENDER_KV.get("scenes/" + jobId);
     if (!scene) throw new Error("Saved scene plan is missing");
     const prefix = "projects/" + job.projectId + "/";
