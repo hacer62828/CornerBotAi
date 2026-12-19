@@ -28,12 +28,33 @@ function modelPage() {
 function validProjectId(value) {
   return typeof value === "string" && PROJECT_ID_RE.test(value);
 }
+function extractModelText(value) {
+  if (typeof value === "string") return value;
+  if (!value || typeof value !== "object") return "";
+  for (const key of ["response", "output_text", "text"]) {
+    if (typeof value[key] === "string" && value[key].trim()) return value[key];
+  }
+  if (Array.isArray(value.content)) {
+    const parts = value.content.map(part => typeof part === "string" ? part : part?.text || "").filter(Boolean);
+    if (parts.length) return parts.join("\n");
+  }
+  if (Array.isArray(value.choices)) {
+    const message = value.choices[0]?.message?.content;
+    if (typeof message === "string") return message;
+    if (Array.isArray(message)) return message.map(part => part?.text || "").join("\n");
+  }
+  if (value.result) return extractModelText(value.result);
+  return "";
+}
 function parseSceneJson(value) {
-  if (typeof value !== "string") throw new Error("Scene planner returned no text");
-  const start = value.indexOf("{");
-  const end = value.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("Scene planner did not return JSON");
-  return JSON.parse(value.slice(start, end + 1));
+  const raw = extractModelText(value).trim();
+  if (!raw) throw new Error("Scene planner returned no readable text");
+  const cleaned = raw.replace(/^`{3}(?:json)?\s*/i, "").replace(/\s*`{3}$/i, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("Scene planner did not return JSON. Response began: " + cleaned.slice(0, 180));
+  try { return JSON.parse(cleaned.slice(start, end + 1)); }
+  catch (error) { throw new Error("Scene planner returned malformed JSON: " + error.message); }
 }
 function validateScene(plan, allowEmptyObjects = false) {
   if (!plan || typeof plan !== "object" || Array.isArray(plan) || typeof plan.title !== "string" ||
@@ -177,11 +198,26 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       { role: "user", content }
     ],
     max_tokens: 6000,
-    temperature: 0.15
+    temperature: 0.15,
+    response_format: { type: "json_object" }
   });
-  const raw = result.response || result.output_text || result.result?.response || "";
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible)\b/i.test(prompt);
-  let plan = validateScene(parseSceneJson(raw), isVehicleRequest);
+  let plan;
+  try {
+    plan = validateScene(parseSceneJson(result), isVehicleRequest);
+  } catch (firstError) {
+    console.warn("Initial scene response was not usable; retrying with strict JSON instructions:", firstError);
+    const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
+      messages: [
+        { role: "system", content: SCENE_PROMPT + " Your previous response could not be parsed as JSON. Return exactly one complete JSON object matching the schema. No markdown, no explanation, no preamble. Include the required vehicle_profile for vehicles." },
+        { role: "user", content }
+      ],
+      max_tokens: 6000,
+      temperature: 0,
+      response_format: { type: "json_object" }
+    });
+    plan = validateScene(parseSceneJson(retry), isVehicleRequest);
+  }
   if (isVehicleRequest && !plan.vehicle_profile) {
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
       messages: [
