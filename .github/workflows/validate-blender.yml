@@ -1,0 +1,41 @@
+name: Validate Blender integration
+
+on:
+  push:
+    branches:
+      - feature/blender-cloud-modeling
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Worker JavaScript syntax
+        run: node --check src/index.js
+      - name: Check Blender bridge Python syntax
+        run: python -m py_compile blender/server.py blender/render_scene.py
+      - name: Validate Wrangler configuration
+        run: |
+          python - <<'PY'
+          import tomllib
+          with open("wrangler.toml", "rb") as config_file:
+              config = tomllib.load(config_file)
+          assert config["main"] == "src/index.js"
+          assert any(item["class_name"] == "BlenderRuntime" for item in config["containers"])
+          assert any(item["binding"] == "BLENDER_FILES" for item in config["r2_buckets"])
+          assert any(item["binding"] == "BLENDER_JOBS" for item in config["queues"]["producers"])
+          assert config["exports"]["BlenderRuntime"]["type"] == "durable-object"
+          print("Wrangler configuration looks structurally valid.")
+          PY
