@@ -300,6 +300,13 @@ def build_2018_mustang_s550(color):
         bevel=obj.modifiers.new("Rounded panel edge","BEVEL"); bevel.width=.012; bevel.segments=3
         return obj
 
+    def text_badge(label, location, rotation, size, material):
+        bpy.ops.object.text_add(location=location,rotation=rotation)
+        obj=bpy.context.object; obj.name="Mustang GT badge "+label
+        obj.data.body=label; obj.data.size=size; obj.data.extrude=.002
+        obj.data.bevel_depth=.001; obj.data.materials.append(material)
+        return obj
+
     # Windscreens and side windows are inset into the fastback shell.
     panel("Raked front windshield",[(.72,-.57,1.20),(.48,-.55,1.39),(.48,.55,1.39),(.72,.57,1.20)],glass,.008)
     panel("Sloping rear windshield",[(-1.22,-.56,1.20),(-.88,-.54,1.43),(-.88,.54,1.43),(-1.22,.56,1.20)],glass,.008)
