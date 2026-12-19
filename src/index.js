@@ -212,11 +212,11 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     plan = validateScene(parseSceneJson(result), isVehicleRequest);
   } catch (firstError) {
     console.warn("Initial scene response was not usable; retrying with strict JSON instructions:", firstError);
+    // Fallback to a plain-text prompt. Some inference paths can return an
+    // empty completion for multimodal messages; a text-only retry keeps the
+    // request usable instead of repeating the same empty response.
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
-      messages: [
-        { role: "system", content: SCENE_PROMPT + " Your previous response could not be parsed as JSON. Return exactly one complete JSON object matching the schema. No markdown, no explanation, no preamble. Include the required vehicle_profile for vehicles." },
-        { role: "user", content }
-      ],
+      prompt: SCENE_PROMPT + "\\nYour previous response was empty or invalid. Return exactly one complete JSON object matching the schema. No markdown or explanation. Include vehicle_profile for vehicles.\\nUser request: " + prompt + "\\nExisting scene: " + JSON.stringify(existing || null),
       max_tokens: 6000,
       temperature: 0,
       chat_template_kwargs: { enable_thinking: false },
