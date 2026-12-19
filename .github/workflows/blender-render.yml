@@ -39,7 +39,8 @@ jobs:
           blender --background --python blender/render_scene.py -- \
             --plan /tmp/cornerbot-scene.json \
             --blend-out /tmp/cornerbot-project.blend \
-            --preview-out /tmp/cornerbot-preview.png
+            --preview-out /tmp/cornerbot-preview.png \\
+            --glb-out /tmp/cornerbot-model.glb
 
           python3 - <<'PY'
           import base64
@@ -48,8 +49,10 @@ jobs:
               preview = base64.b64encode(file.read()).decode("ascii")
           with open("/tmp/cornerbot-project.blend", "rb") as file:
               blend = base64.b64encode(file.read()).decode("ascii")
+          with open("/tmp/cornerbot-model.glb", "rb") as file:
+              glb = base64.b64encode(file.read()).decode("ascii")
           with open("/tmp/cornerbot-payload.json", "w") as file:
-              json.dump({"previewPngBase64": preview, "blendFileBase64": blend}, file)
+              json.dump({"previewPngBase64": preview, "blendFileBase64": blend, "glbFileBase64": glb}, file)
           PY
 
           set +e
