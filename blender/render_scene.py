@@ -775,7 +775,45 @@ def build_city(request_text):
             sphere_detail("Streetlight lamp",(x,y-side*1.1,5.5),(.24,.12,.09),warm)
 
 
-def main():
+
+def add_photo_collection(plan):
+    """Download and pack actual source photographs as image cards in Blender."""
+    import urllib.request
+    photos=plan.get("photos",[])
+    if not photos: raise RuntimeError("Photo collection contains no images")
+    positions=[(-5.1,6.15),(0,6.15),(5.1,6.15),(-5.1,1.85),(0,1.85),(5.1,1.85)]
+    bpy.ops.mesh.primitive_cube_add(size=1,location=(0,.28,4.05))
+    board=bpy.context.object;board.name="Photo collection gallery board";board.scale=(16.2,.22,9.0)
+    board.data.materials.append(mat_new("Gallery matte background",(.018,.023,.032),.12,.58))
+    frame_mat=mat_new("Photo frame",(.12,.15,.19),.55,.28)
+    label_mat=mat_new("Photo label text",(.78,.84,.9),0,.5)
+    source_mat=mat_new("Photo attribution text",(.48,.53,.6),0,.7)
+    for index,photo in enumerate(photos[:6]):
+        url=photo.get("imageUrl","")
+        if not url.startswith("https://upload.wikimedia.org/"):raise RuntimeError("Unapproved photo host")
+        request=urllib.request.Request(url,headers={"User-Agent":"CornerBotAI/1.0 (photo collection)"})
+        with urllib.request.urlopen(request,timeout=35) as response:payload=response.read(8*1024*1024+1)
+        if len(payload)>8*1024*1024:raise RuntimeError("A source photograph exceeded the 8 MB limit")
+        image_path=Path("/tmp")/("cornerbot-photo-%02d"%index);image_path.write_bytes(payload)
+        image=bpy.data.images.load(str(image_path),check_existing=False);image.name=str(photo.get("title","Photograph"))[:100];image.pack()
+        x,z=positions[index];mw,mh=4.72,2.68;aspect=image.size[0]/max(1,image.size[1])
+        if aspect>=mw/mh:width,height=mw,mw/aspect
+        else:width,height=mh*aspect,mh
+        mesh=bpy.data.meshes.new("Photograph image mesh")
+        mesh.from_pydata([(-width/2,0,-height/2),(width/2,0,-height/2),(width/2,0,height/2),(-width/2,0,height/2)],[],[(0,1,2,3)])
+        uv=mesh.uv_layers.new(name="UVMap")
+        for li,coord in zip(mesh.polygons[0].loop_indices,[(0,0),(1,0),(1,1),(0,1)]):uv.data[li].uv=coord
+        card=bpy.data.objects.new("Photograph · "+str(photo.get("view","Photo")),mesh);bpy.context.collection.objects.link(card);card.location=(x,.12,z)
+        material=bpy.data.materials.new("Photograph texture "+str(index+1));material.use_nodes=True;nodes=material.node_tree.nodes;nodes.clear()
+        out=nodes.new("ShaderNodeOutputMaterial");emission=nodes.new("ShaderNodeEmission");texture=nodes.new("ShaderNodeTexImage");texture.image=image
+        material.node_tree.links.new(texture.outputs["Color"],emission.inputs["Color"]);material.node_tree.links.new(emission.outputs["Emission"],out.inputs["Surface"]);mesh.materials.append(material)
+        for name,loc,scale in [("top",(x,-.015,z+height/2+.045),(width+.12,.045,.09)),("bottom",(x,-.015,z-height/2-.045),(width+.12,.045,.09)),("left",(x-width/2-.045,-.015,z),(.09,.045,height)),("right",(x+width/2+.045,-.015,z),(.09,.045,height))]:
+            bpy.ops.mesh.primitive_cube_add(size=1,location=loc);bar=bpy.context.object;bar.name="Photo frame "+name;bar.scale=scale;bar.data.materials.append(frame_mat)
+        bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.29),rotation=(math.radians(90),0,0))
+        label=bpy.context.object;label.name="Photo label";label.data.body=(str(photo.get("view","Photo"))+" · "+str(photo.get("title","")))[:72];label.data.size=.16;label.data.extrude=.001;label.data.materials.append(label_mat)
+        bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.48),rotation=(math.radians(90),0,0))
+        source=bpy.context.object;source.name="Photo source and license";source.data.body=(str(photo.get("license","See source page"))+" · "+str(photo.get("author","")))[:90];source.data.size=.075;source.data.materials.append(source_mat)
+\ndef main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
 
@@ -789,7 +827,15 @@ def main():
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+    photo_collection=bool(plan.get("photo_collection"))
+    city=False
+    vehicle=False
+    is_2018_s550=False
+    is_ssc_aero=False
+    if photo_collection:
+        add_photo_collection(plan)
+    else:
+        vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
     city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
     vehicle = any(word in request_text for word in vehicle_words)
     is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
@@ -828,6 +874,7 @@ def main():
     else:
         for spec in plan["objects"]:
             add_object(spec)
+
 
     floor = None
     if plan.get("ground", True):
