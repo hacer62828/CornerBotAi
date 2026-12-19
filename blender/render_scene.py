@@ -827,26 +827,19 @@ def add_photo_collection(plan):
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    photo_collection=bool(plan.get("photo_collection"))
-    city=False
-    vehicle=False
-    is_2018_s550=False
-    is_ssc_aero=False
+    photo_collection = bool(plan.get("photo_collection"))
+    city = False
+    vehicle = False
+    is_2018_s550 = False
+    is_ssc_aero = False
     if photo_collection:
         add_photo_collection(plan)
     else:
-        photo_collection = bool(plan.get("photo_collection"))
-    if photo_collection:
-        add_photo_collection(plan)
-        city = False
-        vehicle = False
-        is_2018_s550 = False
-        is_ssc_aero = False
-    else:
-    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+        vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
         city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
         vehicle = any(word in request_text for word in vehicle_words)
         is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
+        is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
         if city:
             build_city(request_text)
         elif vehicle:
@@ -870,7 +863,6 @@ def add_photo_collection(plan):
                     if color and len(color) >= 3:
                         body_color = color
                         break
-            is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
             if is_2018_s550:
                 if "yellow" not in request_text and "gold" not in request_text:
                     body_color = [1.0, 0.72, 0.025, 1.0]
@@ -882,6 +874,7 @@ def add_photo_collection(plan):
         else:
             for spec in plan["objects"]:
                 add_object(spec)
+
     floor = None
     if plan.get("ground", True) and not plan.get("photo_collection"):
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if vehicle else -0.62))
