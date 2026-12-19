@@ -4,3 +4,7 @@ compatibility_date = "2026-12-15"
 
 [ai]
 binding = "AI"
+
+[[kv_namespaces]]
+binding = "BLENDER_KV"
+id = "818429a0637c4ebf9d3d4d86f28bdc1b"
