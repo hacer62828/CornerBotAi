@@ -117,8 +117,8 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 async function findCommonsReferences(prompt) {
-  const query = prompt.replace(/\\b(make|create|build|model|generate|a|an|the|of|for|please)\\b/gi, " ")
-    .replace(/\\s+/g, " ").trim() || prompt;
+  const query = prompt.replace(/\b(make|create|build|model|generate|a|an|the|of|for|please)\b/gi, " ")
+    .replace(/\s+/g, " ").trim() || prompt;
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
     action: "query", generator: "search", gsrsearch: query, gsrnamespace: "6",
@@ -149,8 +149,8 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   catch (error) { console.warn("Reference search unavailable; continuing with visual planner:", error); }
   const content = [{
     type: "text",
-    text: "User request: " + prompt + "\\nExisting scene to edit, if any: " + JSON.stringify(existing || null) +
-      "\\nUse the attached real-world reference photos as the primary source of truth. Identify the exact model/version where possible. Study silhouette, proportions, panel layout, distinctive details, and materials. Do not copy the photos as flat planes. Produce a detailed Blender scene plan using the required JSON schema. For vehicles, additionally include vehicle_profile with body_stations and cabin_stations arrays; each station is [x, half_width, bottom_z, top_z] in metres, with 8-16 stations running from rear to front. Also include wheel_x_positions (two axle x coordinates), wheel_radius and wheel_width. Match the reference proportions rather than using a generic sports coupe. Return ONLY JSON."
+    text: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null) +
+      "\nUse the attached real-world reference photos as the primary source of truth. Identify the exact model/version where possible. Study silhouette, proportions, panel layout, distinctive details, and materials. Do not copy the photos as flat planes. Produce a detailed Blender scene plan using the required JSON schema. For vehicles, additionally include vehicle_profile with body_stations and cabin_stations arrays; each station is [x, half_width, bottom_z, top_z] in metres, with 8-16 stations running from rear to front. Also include wheel_x_positions (two axle x coordinates), wheel_radius and wheel_width. Match the reference proportions rather than using a generic sports coupe. Return ONLY JSON."
   }];
   for (const reference of references) {
     try {
