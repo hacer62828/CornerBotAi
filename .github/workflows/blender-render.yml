@@ -66,9 +66,15 @@ jobs:
               },
               method="POST"
           )
-          with urllib.request.urlopen(request, timeout=120) as response:
-              print("Corner Bot accepted render:", response.status)
-              print(response.read().decode("utf-8"))
+          try:
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  print("Corner Bot accepted render:", response.status)
+                  print(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as error:
+              print("Corner Bot upload rejected:", error.code, error.reason)
+              print("Response headers:", dict(error.headers))
+              print("Response body:", error.read().decode("utf-8", errors="replace")[:4000])
+              raise
           PY
 
       - name: Mark job failed if rendering failed
