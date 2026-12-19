@@ -62,3 +62,40 @@ curl https://cornerbot-ai-api.silsalkurainers.workers.dev/v1/chat/completions \
 4. Curate a training dataset and train a custom LoRA adapter for Corner Bot.
 
 The public playground is a development interface, not a production app. Add stronger authentication, abuse protection, and usage limits before wider release.
+
+
+## Cloud Blender modeling
+
+Open the browser-based 3D Studio:
+
+- https://cornerbot-ai-api.silsalkurainers.workers.dev/modeling
+
+The 3D Studio sends a model description to the Worker. Workers AI creates a constrained JSON scene plan (not executable model-generated Python), and the Worker dispatches a `workflow_dispatch` run in GitHub Actions. A temporary GitHub-hosted Ubuntu runner installs Blender, renders the scene on CPU, and sends the PNG preview and editable `.blend` file back to the Worker. The runner is temporary; it starts for a job and shuts down afterward, so the user's phone or PC does not need to stay on.
+
+### Required configuration
+
+The live Worker has these bindings/secrets:
+
+- Workers AI binding: `AI`
+- Workers KV binding: `BLENDER_KV`, using the `cornerbot-blender-projects` namespace
+- Worker secret: `API_KEY`, used by the 3D Studio and 3D API
+- Worker secret: `GITHUB_TOKEN`, a fine-grained GitHub token scoped to this repository with Actions read/write and Contents read-only
+
+The GitHub workflow is `.github/workflows/blender-render.yml`. It must remain on the repository's default branch because the Worker dispatches it from `main`.
+
+### API flow
+
+1. `POST /v1/3d/jobs` with `{"prompt":"Create a detailed rally car" }` and `Authorization: Bearer YOUR_API_KEY`.
+2. Poll `GET /v1/3d/jobs/{jobId}` until the job is `complete` or `failed`.
+3. Fetch `GET /v1/3d/projects/{projectId}/preview` for the PNG or `GET /v1/3d/projects/{projectId}/blend` for the editable project.
+4. To revise a project, submit another job with the same `projectId`.
+
+The browser 3D Studio handles this flow and keeps the API key only in page memory. It does not save the key in browser storage.
+
+### Limits
+
+- Rendering is CPU-based at 720 × 720; there is no GPU rendering.
+- Each project preview and `.blend` file is stored in KV with a 30-day expiry; job records expire after 14 days.
+- GitHub Actions has monthly included usage limits. The free allowance depends on the GitHub plan and repository visibility; this is not unlimited compute. A render can take several minutes because the runner starts and installs Blender on demand.
+- The Worker rejects scenes outside its supported primitive/material limits and rejects oversized render files.
+- This is an early implementation. The first live render still needs to be tested end to end.
