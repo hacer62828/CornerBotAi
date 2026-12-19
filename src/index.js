@@ -190,6 +190,24 @@ async function findCommonsReferences(prompt) {
   return found.slice(0, 6);
 }
 async function makeReferenceScenePlan(env, prompt, existing) {
+  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|ssc|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
+  const isSscRequest = /\bssc\b|ultimate\s+aero|aero\s+tt/i.test(prompt);
+  // The renderer contains a dedicated, deterministic Ultimate Aero TT builder.
+  // Do not let an unreliable generated profile or malformed primitive list
+  // block this known vehicle from reaching Blender.
+  if (isSscRequest) {
+    return validateScene({
+      title: "SSC Ultimate Aero TT",
+      description: "Dedicated SSC Ultimate Aero TT hypercar scene with built-in proportions, aero details and cabin.",
+      objects: [],
+      camera: { location: [7, -9, 4], target: [0, 0, 0.8] },
+      background_color: [0.018, 0.022, 0.03, 1],
+      ground: true,
+      request: prompt,
+      references: [],
+      referenceImageCount: 0
+    }, true);
+  }
   let references = [];
   try { references = await findCommonsReferences(prompt); }
   catch (error) { console.warn("Reference search unavailable; continuing with visual planner:", error); }
@@ -222,7 +240,6 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     chat_template_kwargs: { enable_thinking: false },
     response_format: { type: "json_object" },
   });
-  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|ssc|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
   let plan;
   try {
     plan = validateScene(parseSceneJson(result), isVehicleRequest);
