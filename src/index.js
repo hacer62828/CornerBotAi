@@ -182,10 +182,10 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   const raw = result.response || result.output_text || result.result?.response || "";
   let plan = validateScene(parseSceneJson(raw));
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck)\b/i.test(prompt);
-  if (isVehicleRequest && references.length && !plan.vehicle_profile) {
+  if (isVehicleRequest && !plan.vehicle_profile) {
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
       messages: [
-        { role: "system", content: SCENE_PROMPT + " The previous answer omitted the required vehicle_profile. Inspect the reference photos and return the full scene JSON again. vehicle_profile MUST contain body_stations (8-16 arrays [x, half_width, bottom_z, top_z]), cabin_stations (6-16 arrays of the same form), wheel_x_positions (two numbers, rear axle then front axle), wheel_radius and wheel_width. Coordinates must be realistic metres. Return valid JSON only." },
+        { role: "system", content: SCENE_PROMPT + " The previous answer omitted the required vehicle_profile. If reference photos are attached, inspect them; otherwise use the exact named model and year in the user request to infer its real proportions. Return the full scene JSON again. vehicle_profile MUST contain body_stations (8-16 arrays [x, half_width, bottom_z, top_z]), cabin_stations (6-16 arrays of the same form), wheel_x_positions (two numbers, rear axle then front axle), wheel_radius and wheel_width. Coordinates must be realistic metres. Return valid JSON only." },
         { role: "user", content }
       ],
       max_tokens: 6000,
