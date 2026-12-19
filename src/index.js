@@ -63,6 +63,28 @@ function validateScene(plan) {
     if (typeof bevel !== "number" || bevel < 0 || bevel > 0.5) throw new Error("Invalid bevel");
     if (item.type === "text" && (typeof item.text !== "string" || !item.text.trim())) throw new Error("Text object needs text");
   }
+  const profile = plan.vehicle_profile;
+  if (profile && typeof profile === "object") {
+    const validStations = (stations, widthMin, widthMax, bottomMin, topMax) =>
+      Array.isArray(stations) && stations.length >= 6 && stations.length <= 20 &&
+      stations.every((station, i) => Array.isArray(station) && station.length === 4 &&
+        station.every(n => typeof n === "number" && Number.isFinite(n)) &&
+        station[0] >= -4 && station[0] <= 4 &&
+        station[1] >= widthMin && station[1] <= widthMax &&
+        station[2] >= bottomMin && station[2] <= topMax &&
+        station[3] > station[2] && station[3] <= topMax + 1);
+    const bodyOK = validStations(profile.body_stations, 0.35, 1.5, 0.15, 2.2);
+    const cabinOK = validStations(profile.cabin_stations, 0.25, 1.1, 0.8, 2.5);
+    const wheels = profile.wheel_x_positions;
+    const wheelsOK = Array.isArray(wheels) && wheels.length === 2 &&
+      wheels.every(n => typeof n === "number" && Number.isFinite(n) && n >= -3 && n <= 3) && wheels[0] < wheels[1];
+    if (!bodyOK || !cabinOK || !wheelsOK) {
+      delete plan.vehicle_profile;
+    } else {
+      profile.wheel_radius = typeof profile.wheel_radius === "number" && profile.wheel_radius >= 0.28 && profile.wheel_radius <= 0.58 ? profile.wheel_radius : 0.405;
+      profile.wheel_width = typeof profile.wheel_width === "number" && profile.wheel_width >= 0.08 && profile.wheel_width <= 0.28 ? profile.wheel_width : 0.155;
+    }
+  }
   return plan;
 }
 function decodeB64(value, maxBytes) {
