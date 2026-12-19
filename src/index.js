@@ -208,11 +208,11 @@ async function findCommonsPhotoCollection(prompt) {
     for(const query of queries) {
       try {
         const url=new URL("https://commons.wikimedia.org/w/api.php");
-        url.search=new URLSearchParams({action:"query",list:"search",srsearch:query,srnamespace:"6",srlimit:"20",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"1400",format:"json"}).toString();
+        url.search=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"6",gsrlimit:"20",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"1400",format:"json"}).toString();
         const response=await fetch(url,{headers:{"User-Agent":"CornerBotAI/1.0 (photo collection; https://github.com/hacer62828/CornerBotAi)"}});
         if(!response.ok) { console.warn("Commons returned",response.status,"for",query); continue; }
         const data=await response.json();
-        const pages=Object.values(data.query?.pages||{});
+        const pages=Object.values(data.query?.pages||{}).sort((a,b)=>(a.index??999)-(b.index??999));
         for(const page of pages) {
           const info=page.imageinfo?.[0]; const title=page.title||"";
           if(!info?.url||seen.has(title))continue;
