@@ -598,27 +598,27 @@ def build_city(request_text):
     for x in range(-40,45,10):
         cube("Lane divider",(x,0,.012),(4,.16,.025),white)
     for side in (-1,1):
-        for index,x in enumerate(range(-36,37,12)):
+        for index,x in enumerate(range(-30,31,20)):
             width=rng.uniform(6,9); depth=rng.uniform(7,11)
-            height=rng.uniform(13,48)
+            height=rng.uniform(14,38)
             y=side*rng.uniform(17,21)
             base=.1
             cube("Skyscraper structural core",(x,y,base+height/2),(width,depth,height),steel,.12)
             # Four facade faces are tiled with inset window panels, attached to the tower envelope.
-            floors=max(5,int(height/3.2))
-            cols=max(3,int(width/1.35))
+            floors=max(4,int(height/4.5))
+            cols=max(3,int(width/1.8))
             for floor in range(floors):
-                z=base+1.5+floor*3.0
+                z=base+2.0+floor*4.2
                 for col in range(cols):
                     wx=x-width/2+.65+col*(width-1.3)/max(1,cols-1)
                     for face_y in (y-depth/2-.012,y+depth/2+.012):
-                        cube("Skyscraper facade window",(wx,face_y,z),(.72,.035,1.65),warm if rng.random()<.035 else glass)
+                        cube("Skyscraper facade window",(wx,face_y,z),(.95,.035,2.25),warm if rng.random()<.035 else glass)
             for floor in range(floors):
                 z=base+1.5+floor*3.0
-                for col in range(3):
-                    wy=y-depth/2+.8+col*(depth-1.6)/2
+                for col in range(2):
+                    wy=y-depth/2+.8+col*(depth-1.6)
                     for face_x in (x-width/2-.012,x+width/2+.012):
-                        cube("Tower side window",(face_x,wy,z),(.035,.72,1.65),glass)
+                        cube("Tower side window",(face_x,wy,z),(.035,.95,2.25),glass)
             cube("Skyscraper rooftop crown",(x,y,base+height+.45),(width+.35,depth+.35,.9),steel,.08)
             if height>30:
                 cube("Rooftop antenna mast",(x,y,base+height+2.2),(.12,.12,3.5),steel)
@@ -628,8 +628,6 @@ def build_city(request_text):
             y=side*9.2
             tube("Streetlight pole",[(x,y,.1),(x,y,5.2),(x,y-side*1.1,5.5)],steel,.065)
             sphere_detail("Streetlight lamp",(x,y-side*1.1,5.5),(.24,.12,.09),warm)
-    if "night" in request_text:
-        bpy.context.scene.world.color=(.008,.012,.025)
 
 
 def main():
