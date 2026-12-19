@@ -328,6 +328,114 @@ def build_curved_car(color, profile=None, request_text=""):
         fs=fo.modifiers.new("Flag fabric thickness","SOLIDIFY"); fs.thickness=.006
 
 
+
+def build_ssc_ultimate_aero(color, request_text=""):
+    """Dedicated low, long mid-engine SSC Ultimate Aero TT; avoids generic coupe parts."""
+    primary = tuple(color[:3])
+    paint = mat_new("SSC metallic body paint", primary, .78, .2)
+    carbon = mat_new("SSC exposed carbon aero", (.012,.016,.021), .48, .3)
+    rubber = mat_new("SSC performance tyre rubber", (.009,.011,.014), 0, .86)
+    alloy = mat_new("SSC forged wheel alloy", (.48,.53,.59), .88, .2)
+    glass = mat_new("SSC smoked transparent glazing", (.10,.15,.18), .08, .08)
+    glass.node_tree.nodes.clear()
+    out = glass.node_tree.nodes.new("ShaderNodeOutputMaterial")
+    transparent = glass.node_tree.nodes.new("ShaderNodeBsdfTransparent")
+    surface = glass.node_tree.nodes.new("ShaderNodeBsdfPrincipled")
+    surface.inputs["Base Color"].default_value = (.10,.15,.18,1)
+    surface.inputs["Roughness"].default_value = .08
+    mix = glass.node_tree.nodes.new("ShaderNodeMixShader")
+    mix.inputs[0].default_value = .10
+    glass.node_tree.links.new(transparent.outputs["BSDF"], mix.inputs[1])
+    glass.node_tree.links.new(surface.outputs["BSDF"], mix.inputs[2])
+    glass.node_tree.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    black = mat_new("SSC satin black trim", (.012,.016,.02), .25, .28)
+    lamp = mat_new("SSC LED headlamp", (.78,.88,1), .25, .14)
+    tail = mat_new("SSC red tail lamp", (.62,.006,.012), .25, .16)
+    cabin = mat_new("SSC dark leather interior", (.025,.022,.02), 0, .62)
+
+    # Front is +X. The long low nose and broad rear haunches define the Aero profile.
+    body = [
+        (-2.48,.58,.34,.72),(-2.30,.78,.31,.83),(-2.02,.91,.29,.94),
+        (-1.68,.98,.29,1.00),(-1.28,1.00,.30,1.02),(-.82,.97,.31,.99),
+        (-.30,.94,.32,.96),(.22,.91,.32,.94),(.72,.91,.31,.93),
+        (1.18,.88,.30,.91),(1.62,.80,.31,.86),(2.02,.67,.34,.78),
+        (2.34,.46,.39,.66),(2.48,.22,.43,.57)
+    ]
+    roof = [
+        (-1.36,.60,.83,.91),(-1.16,.66,.84,1.10),(-.86,.65,.85,1.34),
+        (-.48,.61,.86,1.48),(-.08,.59,.86,1.51),(.30,.60,.85,1.46),
+        (.62,.63,.84,1.25),(.84,.62,.83,1.02)
+    ]
+    loft_surface("SSC Ultimate Aero continuous sculpted body", body, paint, 64)
+    loft_surface("SSC low teardrop canopy", roof, paint, 48)
+
+    # Front and rear glazing fitted to the canopy, plus true open side apertures.
+    panel("SSC front windscreen",[(.80,-.55,1.12),(.62,-.48,1.39),(.62,.48,1.39),(.80,.55,1.12)],glass,.008)
+    panel("SSC rear glass", [(-1.27,-.55,1.12),(-1.02,-.48,1.37),(-1.02,.48,1.37),(-1.27,.55,1.12)],glass,.008)
+    for side in (-1,1):
+        y=side*.625
+        panel("SSC side window glass",[(.55,y,1.17),(.37,y,1.40),(-.32,y,1.43),(-.91,y,1.17)],glass,.006)
+        tube("SSC A pillar",[(.82,side*.56,1.03),(.61,side*.48,1.40)],black,.027)
+        tube("SSC roof side rail",[(.61,side*.48,1.40),(-.35,side*.58,1.47),(-.91,side*.61,1.17)],black,.025)
+        tube("SSC lower window sill",[(.82,side*.62,1.02),(-1.12,side*.68,.98)],black,.022)
+        tube("SSC door seam",[(.72,side*.91,.92),(.64,side*.94,.70),(.35,side*.94,.48),(-.82,side*.94,.47),(-1.02,side*.91,.91)],black,.009)
+        # Wheel centers align to the body arches; tyre, rim and brake are concentric.
+        for x in (-1.58,1.55):
+            z=.39
+            bpy.ops.mesh.primitive_torus_add(major_segments=72,minor_segments=24,location=(x,side*.91,z))
+            tyre=bpy.context.object; tyre.name="SSC wide low-profile tyre"
+            tyre.rotation_euler[0]=math.radians(90); tyre.scale=(.39,.39,.17); tyre.data.materials.append(rubber)
+            for face in tyre.data.polygons: face.use_smooth=True
+            bpy.ops.mesh.primitive_torus_add(major_segments=72,minor_segments=16,location=(x,side*1.075,z))
+            rim=bpy.context.object; rim.name="SSC multi-spoke forged rim"
+            rim.rotation_euler[0]=math.radians(90); rim.scale=(.285,.285,.025); rim.data.materials.append(alloy)
+            for face in rim.data.polygons: face.use_smooth=True
+            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.245,depth=.035,location=(x,side*1.065,z),rotation=(math.radians(90),0,0))
+            disc=bpy.context.object; disc.name="SSC ventilated brake rotor"; disc.data.materials.append(black)
+            for k in range(10):
+                a=2*math.pi*k/10
+                tube("SSC wheel spoke",[(x+.035*math.cos(a),side*1.105,z+.035*math.sin(a)),(x+.25*math.cos(a),side*1.105,z+.25*math.sin(a))],alloy,.012)
+        for x in (-1.58,1.55):
+            pts=[]
+            for k in range(19):
+                a=math.radians(12+k*156/18)
+                pts.append((x+.47*math.cos(a),side*.965,.39+.47*math.sin(a)))
+            tube("SSC integrated wheel arch",pts,paint,.025)
+        # Side intake is a recessed dark opening with attached horizontal vanes.
+        panel("SSC deep side air intake",[(.04,side*.936,.55),(-.58,side*.982,.54),(-.86,side*.965,.82),(-.12,side*.94,.85)],carbon,.022)
+        for k in range(3):
+            z=.60+k*.075
+            tube("SSC side intake vane",[(-.10-k*.025,side*1.002,z),(-.66,side*1.005,z+.025)],alloy,.012)
+        sphere_detail("SSC aerodynamic mirror",(.73,side*.73,1.18),(.13,.105,.065),paint)
+        tube("SSC mirror stalk",[(.72,side*.62,1.10),(.77,side*.72,1.17)],black,.018)
+        # Low, inset headlamp and rear lamp sit on the corresponding body ends.
+        sphere_detail("SSC front projector headlamp",(2.22,side*.43,.69),(.18,.22,.055),lamp)
+        sphere_detail("SSC rear LED lamp",(-2.27,side*.62,.84),(.10,.24,.055),tail)
+        sphere_detail("SSC exhaust outlet",(-2.34,side*.48,.48),(.055,.11,.055),alloy)
+
+    # Front splitter, functional-looking grille apertures and rear diffuser.
+    panel("SSC front lower splitter",[(2.18,-.78,.42),(2.49,-.50,.40),(2.49,.50,.40),(2.18,.78,.42)],carbon,.035)
+    panel("SSC front central grille",[(2.39,-.32,.53),(2.46,-.24,.65),(2.46,.24,.65),(2.39,.32,.53)],black,.012)
+    for side in (-1,1):
+        panel("SSC front brake duct",[(2.20,side*.72,.52),(2.38,side*.53,.55),(2.37,side*.49,.67),(2.19,side*.70,.65)],carbon,.012)
+    panel("SSC rear diffuser", [(-2.43,-.78,.36),(-2.48,-.52,.31),(-2.48,.52,.31),(-2.43,.78,.36)],carbon,.035)
+    # Rear deck vents and raised wing on short, supported pylons.
+    for side in (-1,1):
+        for k in range(4):
+            tube("SSC rear deck cooling vent",[(-1.98+k*.10,side*.34,.91),(-1.88+k*.10,side*.68,.91)],black,.014)
+        tube("SSC wing support",[(-2.00,side*.48,.82),(-2.02,side*.48,1.18)],carbon,.035)
+    panel("SSC high rear aerofoil",[(-2.20,-.94,1.20),(-2.12,-.94,1.28),(-2.12,.94,1.28),(-2.20,.94,1.20)],carbon,.055)
+    # Interior is kept below the canopy line: dashboard, seats, console and wheel.
+    sphere_detail("SSC dashboard",(.55,0,1.08),(.20,.46,.09),black)
+    sphere_detail("SSC center console",(-.10,0,1.00),(.55,.13,.075),cabin)
+    for side in (-1,1):
+        sphere_detail("SSC racing seat base",(-.36,side*.27,.98),(.22,.19,.09),cabin)
+        sphere_detail("SSC racing seat back",(-.72,side*.27,1.15),(.13,.17,.22),cabin)
+    bpy.ops.mesh.primitive_torus_add(major_segments=48,minor_segments=12,location=(.37,-.25,1.10),rotation=(0,math.radians(90),0))
+    steering=bpy.context.object; steering.name="SSC steering wheel"; steering.scale=(.105,.105,.018); steering.data.materials.append(black)
+    bpy.ops.object.text_add(location=(2.455,-.085,.57),rotation=(math.radians(90),0,math.radians(90)))
+    badge=bpy.context.object; badge.name="SSC nose badge"; badge.data.body="SSC"; badge.data.size=.075; badge.data.extrude=.002; badge.data.materials.append(alloy)
+
 def build_2018_mustang_s550(color, request_text=""):
     """Build a recognizable 2018 S550 Mustang GT fastback with modern proportions."""
     paint=mat_new("S550 Triple Yellow Metallic",color,.72,.19)
@@ -708,10 +816,13 @@ def main():
                 if color and len(color) >= 3:
                     body_color = color
                     break
+        is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
         if is_2018_s550:
             if "yellow" not in request_text and "gold" not in request_text:
                 body_color = [1.0, 0.72, 0.025, 1.0]
             build_2018_mustang_s550(body_color, request_text)
+        elif is_ssc_aero:
+            build_ssc_ultimate_aero(body_color, request_text)
         else:
             build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
     else:
