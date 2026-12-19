@@ -21,7 +21,7 @@ const MAX_BLEND_BYTES = 24 * 1024 * 1024;
 const MAX_PNG_BYTES = 8 * 1024 * 1024;
 const MAX_GLTF_BYTES = 24 * 1024 * 1024;
 const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
-const SCENE_PROMPT = "You are an expert 3D artist. The user may give a very short description such as car, house, tree, chair, or red cube. NEVER reject a prompt for being simple or missing details. Infer sensible proportions, colors, materials, and recognizable details. Return ONLY valid JSON with this exact shape: {title:string,description:string,objects:[{type:cube|cylinder|sphere|cone|torus|plane|text,name:string,location:[x,y,z],rotation_degrees:[x,y,z],scale:[x,y,z],bevel:number,material:{color:[r,g,b,a],metallic:number,roughness:number},text?:string}],camera:{location:[x,y,z],target:[x,y,z]},background_color:[r,g,b,a],ground:boolean}. Use 1-30 objects and only listed types. Every object must include every required field and material. Vectors contain exactly 3 finite numbers. Scale is positive and <=100. Colors and metallic/roughness are 0..1. Bevel is 0..0.5. For cars include body, cabin, four wheels, windows and lights. For houses include walls, roof, door and windows. For trees include trunk and foliage. For other requests create a recognizable approximation from primitives. Set ground=true and frame the whole model with the camera. If an existing scene is supplied, preserve its design and apply the edit. Do not ask questions; make reasonable choices.";
+const SCENE_PROMPT = "You are a professional product and environment 3D artist creating production-quality Blender scenes. The user may give a short request; infer sensible details without asking questions. The goal is a detailed, realistic, recognizable asset, never a crude blockout. Return ONLY valid JSON with this exact shape: {title:string,description:string,objects:[{type:cube|cylinder|sphere|cone|torus|plane|text,name:string,location:[x,y,z],rotation_degrees:[x,y,z],scale:[x,y,z],bevel:number,material:{color:[r,g,b,a],metallic:number,roughness:number}}],camera:{location:[x,y,z],target:[x,y,z]},background_color:[r,g,b,a],ground:boolean}. Use 18-64 purposeful objects where appropriate, with separate components for trim, seams, panels, handles, supports, fasteners, lights, lenses, controls, frames and surface details. Avoid oversized primitive blocks and avoid representing a complex object as one or two shapes. Use overlapping, well-proportioned components and realistic scale. Prefer cylinders, spheres and toruses for rounded parts; use bevelled cubes only for genuinely box-shaped parts. For vehicles include a coherent low-profile body, hood, trunk, curved-looking cabin approximation, distinct windshield and side glass, four correctly oriented tires, rims with hubs and spokes represented by multiple components, wheel arches, bumpers, grille slats, individual lamps, mirrors, door seams, handles, rocker panels and realistic trim. For furniture include joinery, legs, cushions, seams and hardware. For buildings include wall thickness cues, roof layers, frames, glass and architectural trim. Use physically plausible materials: painted surfaces metallic 0.35-0.7 roughness 0.18-0.3; glass dark and glossy; rubber nearly black roughness 0.75-0.9; brushed metal metallic 0.8-1 roughness 0.22-0.38. Use subtle bevels on hard edges, accurate proportions and a camera framing the actual asset. Do not use a generic cube fallback. If an existing scene is supplied, preserve its design and apply the edit. Do not ask questions; make reasonable choices.";
 function modelPage() {
   return new Response("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#090909\"><title>Corner Bot · 3D Studio</title>\n<style>\n*{box-sizing:border-box}body{margin:0;background:#090909;color:#eee;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}header{padding:18px 20px;border-bottom:1px solid #252525;display:flex;align-items:center;gap:12px}.logo{width:34px;height:34px;border-radius:11px;background:#1d1d1d;display:grid;place-items:center;color:#8ee36d;font-weight:800}h1{font-size:17px;margin:0}small,.hint{color:#888}main{width:min(820px,100%);margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}.panel{border:1px solid #292929;border-radius:14px;padding:16px;background:#111}label{display:block;color:#bbb;font-size:13px;margin:10px 0 6px}input,textarea,button{font:inherit}input,textarea{width:100%;background:#090909;color:#eee;border:1px solid #333;border-radius:9px;padding:11px}textarea{min-height:110px;resize:vertical}button{border:0;border-radius:11px;background:#a5e58b;color:#101510;padding:12px 18px;font-weight:700;cursor:pointer;margin-top:12px}button:disabled{opacity:.5;cursor:wait}#status{min-height:20px;color:#aaa;font-size:13px}#modelViewer{width:100%;height:min(62vh,520px);min-height:300px;display:block;background:#090d12;border:1px solid #292929;border-radius:12px;--poster-color:#090d12}#viewerStatus{font-size:12px;color:#999;margin:8px 2px}#loadProject{background:#242824;color:#e5eee1;margin-left:8px}#preview{width:100%;border-radius:12px;border:1px solid #292929;display:none;background:#050505}a{color:#a5e58b}#download{display:none}.hint{font-size:12px;line-height:1.5}\n</style></head><body>\n<header><div class=\"logo\">C</div><div><h1>Corner Bot · 3D Studio</h1><small>Cloud Blender renderer</small></div></header>\n<main><section class=\"panel\"><div class=\"hint\">Describe a model. Corner Bot will plan the scene, start a cloud render, and return a preview plus an editable Blender project.</div>\n<label for=\"prompt\">What should I model?</label><textarea id=\"prompt\" maxlength=\"1600\" placeholder=\"For example: a detailed rally car with four wheels, windows, headlights and a rear spoiler.\"></textarea>\n<label for=\"project\">Project ID (load an existing model or edit it)</label><input id=\"project\" placeholder=\"Paste project ID, e.g. a78e6599-cf61-4feb-8395-c5a09ef0deb1\"><button id=\"loadProject\" type=\"button\">Load project preview</button>\n<button id=\"render\">Create 3D model</button><div id=\"status\" role=\"status\"></div></section>\n<section class=\"panel\"><model-viewer id=\"modelViewer\" camera-controls auto-rotate auto-rotate-delay=\"2500\" rotation-per-second=\"18deg\" shadow-intensity=\"1\" exposure=\"1\" environment-image=\"neutral\" interaction-prompt=\"none\"></model-viewer><div id=\"viewerStatus\">Paste a project ID to load its interactive 3D model.</div><img id=\"preview\" alt=\"Rendered 3D model preview\"><p><a id=\"download\" href=\"#\">Download editable .blend project</a></p><p class=\"hint\" id=\"projectInfo\"></p></section></main>\n<script type=\"module\" src=\"https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js\"></script>\n<script>\nconst promptBox=document.getElementById('prompt'),projectBox=document.getElementById('project'),renderButton=document.getElementById('render'),loadButton=document.getElementById('loadProject'),status=document.getElementById('status'),preview=document.getElementById('preview'),viewer=document.getElementById('modelViewer'),viewerStatus=document.getElementById('viewerStatus'),download=document.getElementById('download'),projectInfo=document.getElementById('projectInfo');\nlet previewUrl=null,downloadUrl=null;\nasync function api(path,options){const response=await fetch(path,options);if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.error&&data.error.message||'Request failed ('+response.status+')')}return response;}\nasync function loadProject(){const id=projectBox.value.trim();if(!id){status.textContent='Paste a project ID first.';return;}status.textContent='Loading project...';projectInfo.textContent='Project ID: '+id;preview.style.display='none';viewer.style.display='block';try{const blendResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/blend');if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(await blendResponse.blob());download.href=downloadUrl;download.download='cornerbot-'+id+'.blend';download.style.display='inline';try{const gltfResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/gltf');viewer.src=URL.createObjectURL(await gltfResponse.blob());viewerStatus.textContent='Interactive 3D model loaded. Drag to rotate and pinch to zoom.';status.textContent='Project loaded.';}catch(gltfError){const imageResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/preview');if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(await imageResponse.blob());preview.src=previewUrl;preview.style.display='block';viewer.style.display='none';viewerStatus.textContent='This older project has a rendered preview, but no interactive 3D file yet.';status.textContent='Rendered preview loaded. Create a new model to get an interactive 3D preview.';}}catch(error){status.textContent=error.message+' Check that the project ID is correct.';}}\nloadButton.addEventListener('click',loadProject);\nrenderButton.addEventListener('click',async()=>{const prompt=promptBox.value.trim();if(!prompt){status.textContent='Describe what you want to model.';return;}renderButton.disabled=true;preview.style.display='none';download.style.display='none';projectInfo.textContent='';if(previewUrl)URL.revokeObjectURL(previewUrl);if(downloadUrl)URL.revokeObjectURL(downloadUrl);status.textContent='Corner Bot is planning your model...';try{\nconst payload={prompt};if(projectBox.value.trim())payload.projectId=projectBox.value.trim();\nconst created=await api('/v1/3d/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json());\nprojectBox.value=created.projectId;projectInfo.textContent='Project ID: '+created.projectId+' · Job ID: '+created.jobId;status.textContent='Cloud render queued. You can leave this page open while Blender works.';\nlet job=null;for(let i=0;i<120;i++){await new Promise(resolve=>setTimeout(resolve,3000));job=await api(created.statusUrl).then(r=>r.json());status.textContent='Render status: '+job.status;if(job.status==='complete')break;if(job.status==='failed')throw new Error(job.error||'Blender render failed');}\nif(!job||job.status!=='complete')throw new Error('The render is taking longer than expected. Your job may still be running; check again using job ID '+created.jobId);\nawait loadProject();status.textContent='Model complete.';\n}catch(error){status.textContent=error.message;}finally{renderButton.disabled=false;}});\n</script></body></html>", { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
@@ -102,73 +102,13 @@ async function createBlenderJob(request, env) {
         { role: "system", content: SCENE_PROMPT },
         { role: "user", content: JSON.stringify({ request: prompt, existing_scene: existing, instruction: existing ? "Edit the existing model and return the complete updated scene." : "Create a new model." }) }
       ],
-      max_tokens: 2048,
+      max_tokens: 4096,
       temperature: 0.25
     });
     plan = validateScene(parseSceneJson(result.response || result.output_text || ""));
   } catch (error) {
-    console.error("Blender scene planning failed; creating a procedural fallback model", error);
-    const color = /yellow|gold/i.test(prompt) ? [1,0.68,0.015,1]
-      : /orange/i.test(prompt) ? [1,0.25,0.015,1]
-      : /red/i.test(prompt) ? [0.85,0.025,0.02,1]
-      : /blue/i.test(prompt) ? [0.035,0.12,0.8,1]
-      : /green/i.test(prompt) ? [0.04,0.48,0.08,1]
-      : /white/i.test(prompt) ? [0.88,0.9,0.92,1]
-      : /black/i.test(prompt) ? [0.025,0.03,0.04,1] : [0.24,0.48,0.78,1];
-    const objects = [];
-    const add = (type,name,location,scale,mat=color,rotation=[0,0,0],bevel=0.035) => objects.push({
-      type,name,location,rotation_degrees:rotation,scale,bevel,
-      material:{color:mat,metallic:/paint|body|rim|chrome/i.test(name)?0.55:0.05,roughness:/tire|rubber/i.test(name)?0.82:0.32}
-    });
-    if (/\b(car|mustang|vehicle|truck|van|automobile)\b/i.test(prompt)) {
-      const black=[0.018,0.022,0.03,1], glass=[0.025,0.075,0.105,1], rubber=[0.012,0.014,0.018,1], chrome=[0.52,0.58,0.63,1];
-      // A low, long muscle-car body. X is front-to-back, Y is left-to-right, Z is up.
-      add("cube","Painted muscle car lower body",[0,0,0.91],[4.5,1.82,0.62],color);
-      add("cube","Long sculpted hood",[1.48,0,1.18],[1.55,1.78,0.22],color);
-      add("cube","Rear deck and trunk",[-1.62,0,1.2],[1.05,1.78,0.25],color);
-      add("cube","Front bumper",[2.3,0,0.68],[0.22,1.95,0.18],chrome);
-      add("cube","Rear bumper",[-2.3,0,0.72],[0.2,1.92,0.17],chrome);
-      add("cube","Dark front grille",[2.425,0,0.91],[0.035,0.82,0.25],black);
-      add("cube","Front lower air intake",[2.43,0,0.58],[0.035,0.85,0.09],black);
-      add("cube","Cabin lower frame",[-0.22,0,1.52],[2.12,1.48,0.08],black);
-      add("cube","Black panoramic roof",[-0.2,0,2.08],[1.82,1.43,0.16],black);
-      add("cube","Front windshield",[0.69,0,1.78],[0.07,1.39,0.62],glass,[0,-17,0],0.01);
-      add("cube","Rear windshield",[-1.12,0,1.77],[0.07,1.37,0.55],glass,[0,18,0],0.01);
-      for (const side of [-1,1]) {
-        add("cube","Front side window",[0.34,side*0.755,1.78],[0.72,0.035,0.48],glass,[0,0,0],0.015);
-        add("cube","Rear side window",[-0.63,side*0.755,1.78],[0.7,0.035,0.46],glass,[0,0,0],0.015);
-        add("cube","Side window divider",[-0.16,side*0.78,1.78],[0.055,0.045,0.5],black);
-        add("cube","Side skirt",[0,side*0.91,0.62],[2.65,0.12,0.16],black);
-        add("cube","Side mirror",[0.57,side*0.94,1.56],[0.24,0.18,0.12],black);
-        for (const x of [-1.42,1.42]) {
-          add("cylinder","Black rubber tire",[x,side*0.94,0.55],[0.72,0.24,0.72],rubber,[90,0,0],0);
-          add("cylinder","Alloy wheel rim",[x,side*1.075,0.55],[0.39,0.08,0.39],chrome,[90,0,0],0);
-          add("cylinder","Dark wheel hub",[x,side*1.125,0.55],[0.16,0.035,0.16],black,[90,0,0],0);
-        }
-        add("cube","LED headlight",[2.34,side*0.62,1.16],[0.08,0.34,0.16],[0.92,0.96,1,1]);
-        add("cube","Red tail light",[-2.28,side*0.64,1.15],[0.07,0.34,0.16],[0.8,0.025,0.015,1]);
-        add("cube","Door handle",[-0.05,side*0.925,1.28],[0.22,0.035,0.045],chrome, [0,0,0],0.01);
-      }
-      add("cube","Front splitter",[2.38,0,0.49],[0.32,1.9,0.07],black);
-      add("cube","Rear diffuser",[-2.35,0,0.52],[0.28,1.75,0.08],black);
-      add("cube","Rear spoiler wing",[-1.95,0,1.53],[0.34,1.55,0.09],black);
-      add("cube","Spoiler support left",[-1.95,-0.48,1.43],[0.07,0.07,0.22],chrome);
-      add("cube","Spoiler support right",[-1.95,0.48,1.43],[0.07,0.07,0.22],chrome);
-      add("cube","Interior dashboard",[-0.05,0,1.48],[0.55,1.25,0.18],black);
-    } else if (/\b(house|home|cabin)\b/i.test(prompt)) {
-      const roof=[0.35,0.12,0.08,1],trim=[0.12,0.08,0.05,1];
-      add("cube","House walls",[0,0,1],[2.6,2.2,2],color);
-      add("cone","Roof",[0,0,2.55],[2.05,2.05,1.15],roof,[0,0,45]);
-      add("cube","Front door",[1.31,0,0.72],[0.08,0.62,1.4],trim);
-      for(const y of [-0.72,0.72]) add("cube","Window",[1.33,y,1.35],[0.06,0.55,0.58],[0.08,0.35,0.55,1]);
-    } else if (/\b(tree|pine|oak)\b/i.test(prompt)) {
-      add("cylinder","Tree trunk",[0,0,1],[0.35,0.35,2],[0.28,0.12,0.035,1]);
-      add("sphere","Tree foliage",[0,0,2.65],[1.15,1.05,1.35],[0.08,0.38,0.1,1]);
-    } else {
-      const type = /ball|sphere|planet/i.test(prompt) ? "sphere" : /cone/i.test(prompt) ? "cone" : /cylinder|can/i.test(prompt) ? "cylinder" : "cube";
-      add(type,"Main model",[0,0,0.8],[1.5,1.5,1.5],color);
-    }
-    plan = validateScene({title:prompt.slice(0,64),description:"Procedural recognizable model generated from: "+prompt,objects,camera:{location:[6,-8,5],target:[0,0,1]},background_color:[0.018,0.022,0.03,1],ground:true});
+    console.error("Blender scene planning failed; refusing to create a fake low-quality fallback", error);
+    return json({ error: { message: "Corner Bot could not create a detailed scene plan. No placeholder model was generated. Try a more specific description or retry." } }, 422);
   }
   const jobId = crypto.randomUUID();
   const job = {
