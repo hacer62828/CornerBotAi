@@ -73,15 +73,24 @@ function validateScene(plan, allowEmptyObjects = false) {
   for (const [index, item] of plan.objects.entries()) {
     if (!item || !allowed.has(item.type) || typeof item.name !== "string" ||
         !item.name.trim() || item.name.length > 64) throw new Error("Invalid object at position " + (index + 1));
-    for (const key of ["location", "rotation_degrees", "scale"]) {
+    for (const key of ["location", "rotation_degrees"]) {
       if (!Array.isArray(item[key]) || item[key].length !== 3 ||
           !item[key].every(n => typeof n === "number" && Number.isFinite(n))) {
         throw new Error("Invalid " + key + " on object " + (index + 1));
       }
     }
-    // Normalize model-generated dimensions instead of failing the entire scene.
-    // City planners often express building dimensions larger than the generic prop limit.
-    item.scale = item.scale.map(n => Math.max(0.01, Math.min(100, Math.abs(n))));
+    // Model-generated scale is frequently omitted, returned as a scalar, or
+    // contains strings/zero/negative values. Repair it per-axis so one bad
+    // primitive cannot cancel an otherwise valid scene.
+    let rawScale = item.scale;
+    if (typeof rawScale === "number") rawScale = [rawScale, rawScale, rawScale];
+    if (!Array.isArray(rawScale)) rawScale = [1, 1, 1];
+    item.scale = [0, 1, 2].map(axis => {
+      const value = Number(rawScale[axis]);
+      return Number.isFinite(value) && value !== 0
+        ? Math.max(0.01, Math.min(100, Math.abs(value)))
+        : 1;
+    });
     const mat = item.material || {};
     if (!Array.isArray(mat.color) || mat.color.length !== 4 ||
         !mat.color.every(n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1)) {
