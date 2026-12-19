@@ -367,7 +367,7 @@ def build_ssc_ultimate_aero(color, request_text=""):
         (.62,.63,.84,1.25),(.84,.62,.83,1.02)
     ]
     loft_surface("SSC Ultimate Aero continuous sculpted body", body, paint, 64)
-    loft_surface("SSC low teardrop canopy", roof, paint, 48)
+    loft_surface("SSC cabin shell with open side-window apertures", roof, paint, 48)
 
     # Front and rear glazing fitted to the canopy, plus true open side apertures.
     panel("SSC front windscreen",[(.80,-.55,1.12),(.62,-.48,1.39),(.62,.48,1.39),(.80,.55,1.12)],glass,.008)
