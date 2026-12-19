@@ -165,7 +165,7 @@ def build_curved_car(color, profile=None, request_text=""):
     secondary=(.025,.035,.05)
     import re
     color_names={"red":(.72,.018,.012),"blue":(.025,.12,.72),"black":(.018,.022,.028),"white":(.88,.9,.92),"yellow":(1.0,.62,.015),"green":(.025,.34,.07),"orange":(.95,.22,.025),"purple":(.28,.06,.55),"silver":(.55,.58,.62),"gold":(.72,.48,.08)}
-    match=re.search(r"secondary\\s+(?:color\\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
+    match=re.search(r"secondary\s+(?:color\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
     if match: secondary=color_names[match.group(1)]
     elif "secondary" in request_text and "white" in request_text: secondary=color_names["white"]
     paint=mat_new("Automotive primary metallic paint",primary,0.72,0.24)
@@ -647,6 +647,7 @@ def main():
     vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
     city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
     vehicle = any(word in request_text for word in vehicle_words)
+    is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
     if city:
         build_city(request_text)
     elif vehicle:
@@ -670,7 +671,6 @@ def main():
                 if color and len(color) >= 3:
                     body_color = color
                     break
-        is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
         if is_2018_s550:
             if "yellow" not in request_text and "gold" not in request_text:
                 body_color = [1.0, 0.72, 0.025, 1.0]
