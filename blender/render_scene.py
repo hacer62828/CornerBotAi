@@ -912,7 +912,7 @@ def add_photo_collection(plan):
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
     camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.lens = 54 if (is_2018_s550 or is_ssc_aero) else 48
+    camera.data.lens = 38 if plan.get("photo_collection") else (54 if (is_2018_s550 or is_ssc_aero) else 48)
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
