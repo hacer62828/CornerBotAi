@@ -180,8 +180,8 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     temperature: 0.15
   });
   const raw = result.response || result.output_text || result.result?.response || "";
-  let plan = validateScene(parseSceneJson(raw));
-  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck)\b/i.test(prompt);
+  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible)\b/i.test(prompt);
+  let plan = validateScene(parseSceneJson(raw), isVehicleRequest);
   if (isVehicleRequest && !plan.vehicle_profile) {
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
       messages: [
