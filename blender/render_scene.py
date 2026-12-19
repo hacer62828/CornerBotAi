@@ -71,7 +71,7 @@ def add_object(spec):
     if spec["bevel"] > 0 and obj.type == "MESH":
         modifier = obj.modifiers.new(name="Soft edges", type="BEVEL")
         modifier.width = spec["bevel"]
-        modifier.segments = 3
+        modifier.segments = 6
         if hasattr(modifier, "affect"):
             modifier.affect = "EDGES"
         normals = obj.modifiers.new(name="Weighted corner normals", type="WEIGHTED_NORMAL")
@@ -143,10 +143,12 @@ def main():
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 16
+    scene.cycles.samples = 48
     scene.cycles.use_denoising = True
-    scene.render.resolution_x = 720
-    scene.render.resolution_y = 720
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = 0.025
+    scene.render.resolution_x = 1024
+    scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
@@ -160,6 +162,7 @@ def main():
 
     try:
         scene.view_settings.view_transform = "AgX"
+        scene.view_settings.look = "AgX - Medium High Contrast"
     except Exception:
         pass
 
