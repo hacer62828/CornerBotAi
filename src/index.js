@@ -28,28 +28,34 @@ function modelPage() {
 function validProjectId(value) {
   return typeof value === "string" && PROJECT_ID_RE.test(value);
 }
-function extractModelText(value) {
+function extractModelText(value, depth = 0) {
   if (typeof value === "string") return value;
-  if (!value || typeof value !== "object") return "";
-  for (const key of ["response", "output_text", "text"]) {
-    if (typeof value[key] === "string" && value[key].trim()) return value[key];
+  if (!value || typeof value !== "object" || depth > 6) return "";
+  const preferred = ["response", "output_text", "generated_text", "text", "content", "completion", "answer"];
+  for (const key of preferred) {
+    const found = extractModelText(value[key], depth + 1);
+    if (found.trim()) return found;
   }
-  if (Array.isArray(value.content)) {
-    const parts = value.content.map(part => typeof part === "string" ? part : part?.text || "").filter(Boolean);
+  if (Array.isArray(value)) {
+    const parts = value.map(item => extractModelText(item, depth + 1)).filter(part => part.trim());
     if (parts.length) return parts.join("\n");
   }
-  if (Array.isArray(value.choices)) {
-    const message = value.choices[0]?.message?.content;
-    if (typeof message === "string") return message;
-    if (Array.isArray(message)) return message.map(part => part?.text || "").join("\n");
+  for (const [key, child] of Object.entries(value)) {
+    if (preferred.includes(key)) continue;
+    const found = extractModelText(child, depth + 1);
+    if (found.trim()) return found;
   }
-  if (value.result) return extractModelText(value.result);
   return "";
 }
 function parseSceneJson(value) {
   const raw = extractModelText(value).trim();
-  if (!raw) throw new Error("Scene planner returned no readable text");
-  const cleaned = raw.replace(/^`{3}(?:json)?\s*/i, "").replace(/\s*`{3}$/i, "").trim();
+  if (!raw) {
+    const shape = value && typeof value === "object"
+      ? "Returned object keys: " + Object.keys(value).join(", ")
+      : "Returned type: " + typeof value;
+    throw new Error("Scene planner returned no readable text. " + shape + ". Raw response: " + JSON.stringify(value).slice(0, 500));
+  }
+  const cleaned = raw.replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start < 0 || end <= start) throw new Error("Scene planner did not return JSON. Response began: " + cleaned.slice(0, 180));
