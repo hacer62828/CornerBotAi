@@ -189,7 +189,8 @@ async function makeReferenceScenePlan(env, prompt, existing) {
         { role: "user", content }
       ],
       max_tokens: 6000,
-      temperature: 0.1
+      temperature: 0.1,
+      response_format: { type: "json_object" }
     });
     plan = validateScene(parseSceneJson(retry.response || retry.output_text || retry.result?.response || ""), true);
   }
@@ -214,7 +215,8 @@ async function createBlenderJob(request, env) {
     plan = await makeReferenceScenePlan(env, prompt, existing);
   } catch (error) {
     console.error("Reference-based scene planning failed; refusing to create a fake placeholder", error);
-    return json({ error: { message: "Corner Bot could not research the object and create a valid detailed scene plan. Try adding its exact model or year and retry." } }, 422);
+    const detail = error instanceof Error ? error.message : String(error);
+    return json({ error: { message: "Scene planning failed: " + detail.slice(0, 500) } }, 422);
   }
   const jobId = crypto.randomUUID();
   const job = {
