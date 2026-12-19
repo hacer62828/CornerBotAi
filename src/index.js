@@ -119,29 +119,34 @@ function bytesToBase64(bytes) {
 async function findCommonsReferences(prompt) {
   const query = prompt.replace(/\b(make|create|build|model|generate|a|an|the|of|for|please)\b/gi, " ")
     .replace(/\s+/g, " ").trim() || prompt;
-  const url = new URL("https://commons.wikimedia.org/w/api.php");
-  url.search = new URLSearchParams({
-    action: "query", generator: "search", gsrsearch: query, gsrnamespace: "6",
-    gsrlimit: "8", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "768",
-    format: "json", origin: "*"
-  }).toString();
-  const response = await fetch(url, { headers: { "user-agent": "CornerBotAI/1.0 (reference research; github.com/hacer62828/CornerBotAi)" } });
-  if (!response.ok) throw new Error("Reference image search failed (" + response.status + ")");
-  const data = await response.json();
-  return Object.values(data.query?.pages || {})
-    .sort((a, b) => (a.index ?? 999) - (b.index ?? 999))
-    .filter(page => page.imageinfo?.[0]?.thumburl)
-    .slice(0, 4)
-    .map(page => {
-      const info = page.imageinfo[0], meta = info.extmetadata || {};
-      return {
-        title: page.title,
-        imageUrl: info.thumburl,
-        pageUrl: info.descriptionurl,
+  const searches = [query + " front view", query + " side view", query + " rear view", query];
+  const found = [];
+  const seen = new Set();
+  for (const searchTerm of searches) {
+    const url = new URL("https://commons.wikimedia.org/w/api.php");
+    url.search = new URLSearchParams({
+      action: "query", generator: "search", gsrsearch: searchTerm, gsrnamespace: "6",
+      gsrlimit: "5", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "768",
+      format: "json", origin: "*"
+    }).toString();
+    const response = await fetch(url, { headers: { "user-agent": "CornerBotAI/1.0 (reference research; github.com/hacer62828/CornerBotAi)" } });
+    if (!response.ok) continue;
+    const data = await response.json();
+    const pages = Object.values(data.query?.pages || {}).sort((x, y) => (x.index ?? 999) - (y.index ?? 999));
+    for (const page of pages) {
+      const info = page.imageinfo?.[0];
+      if (!info?.thumburl || seen.has(page.title)) continue;
+      seen.add(page.title);
+      const meta = info.extmetadata || {};
+      found.push({
+        title: page.title, imageUrl: info.thumburl, pageUrl: info.descriptionurl,
         license: (meta.LicenseShortName?.value || "License details on file page").replace(/<[^>]*>/g, "").slice(0, 100),
         author: (meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 180)
-      };
-    });
+      });
+      if (found.length >= 4) return found;
+    }
+  }
+  return found;
 }
 async function makeReferenceScenePlan(env, prompt, existing) {
   let references = [];
@@ -175,7 +180,19 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     temperature: 0.15
   });
   const raw = result.response || result.output_text || result.result?.response || "";
-  const plan = validateScene(parseSceneJson(raw));
+  let plan = validateScene(parseSceneJson(raw));
+  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck)\b/i.test(prompt);
+  if (isVehicleRequest && references.length && !plan.vehicle_profile) {
+    const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
+      messages: [
+        { role: "system", content: SCENE_PROMPT + " The previous answer omitted the required vehicle_profile. Inspect the reference photos and return the full scene JSON again. vehicle_profile MUST contain body_stations (8-16 arrays [x, half_width, bottom_z, top_z]), cabin_stations (6-16 arrays of the same form), wheel_x_positions (two numbers, rear axle then front axle), wheel_radius and wheel_width. Coordinates must be realistic metres. Return valid JSON only." },
+        { role: "user", content }
+      ],
+      max_tokens: 6000,
+      temperature: 0.1
+    });
+    plan = validateScene(parseSceneJson(retry.response || retry.output_text || retry.result?.response || ""));
+  }
   plan.request = prompt;
   plan.references = references.map(({ title, pageUrl, license, author }) => ({ title, pageUrl, license, author }));
   plan.referenceImageCount = content.filter(part => part.type === "image_url").length;
