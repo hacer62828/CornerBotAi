@@ -473,13 +473,19 @@ def main():
         floor.data.materials.append(floor_material)
 
     camera_spec = plan.get("camera", {})
-    camera_location = camera_spec.get("location", [7, -9, 7])
-    camera_target = camera_spec.get("target", [0, 0, 0.72] if vehicle else [0, 0, 0])
+    if is_2018_s550:
+        # Fixed automotive three-quarter hero view: low enough to read the
+        # Mustang hood, grille, roofline and wheel stance in the square preview.
+        camera_location = [7.4, -8.8, 3.65]
+        camera_target = [0, 0, 0.82]
+    else:
+        camera_location = camera_spec.get("location", [7, -9, 7])
+        camera_target = camera_spec.get("target", [0, 0, 0.72] if vehicle else [0, 0, 0])
     bpy.ops.object.camera_add(location=camera_location)
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
     camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.lens = 48
+    camera.data.lens = 56 if is_2018_s550 else 48
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
