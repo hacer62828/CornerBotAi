@@ -135,8 +135,23 @@ def sphere_detail(name, loc, scale, material):
     for p in obj.data.polygons: p.use_smooth=True
     return obj
 
-def build_curved_car(color):
-    """Build a sports coupe from custom lofted surfaces and curved trim."""
+def build_curved_car(color, profile=None):
+    """Build a reference-guided vehicle from custom lofted surfaces and curved trim."""
+    profile = profile or {}
+    default_body = [
+        (-2.3,.62,.68,1.22),(-2.15,.78,.58,1.35),(-1.85,.88,.52,1.43),
+        (-1.45,.92,.50,1.47),(-.95,.89,.51,1.43),(-.3,.86,.52,1.40),
+        (.4,.90,.52,1.43),(1.0,.92,.54,1.47),(1.55,.88,.56,1.43),
+        (1.98,.8,.60,1.35),(2.24,.66,.69,1.23)]
+    default_cabin = [
+        (-1.18,.69,1.34,1.43),(-.96,.71,1.35,1.72),(-.64,.68,1.36,1.98),
+        (-.25,.65,1.36,2.04),(.22,.65,1.36,2.02),(.59,.68,1.36,1.82),
+        (.86,.69,1.36,1.48)]
+    body_stations = profile.get("body_stations") or default_body
+    cabin_stations = profile.get("cabin_stations") or default_cabin
+    wheel_x_positions = profile.get("wheel_x_positions") or [-1.43, 1.43]
+    wheel_radius = float(profile.get("wheel_radius", 0.405))
+    wheel_width = float(profile.get("wheel_width", 0.155))
     paint=mat_new("Automotive metallic paint",color,0.68,0.2)
     glass=mat_new("Deep tinted glass",(0.012,0.035,0.05),0.25,0.12)
     rubber=mat_new("Tyre rubber",(0.012,0.014,0.017),0,0.84)
@@ -145,15 +160,8 @@ def build_curved_car(color):
     red=mat_new("Tail lamp lens",(0.65,0.008,0.012),0.25,0.16)
     white=mat_new("LED headlamp lens",(0.8,0.9,1),0.2,0.12)
     leather=mat_new("Interior leather",(0.025,0.02,0.018),0,0.6)
-    loft_surface("Sculpted one-piece body",[
-        (-2.3,.62,.68,1.22),(-2.15,.78,.58,1.35),(-1.85,.88,.52,1.43),
-        (-1.45,.92,.50,1.47),(-.95,.89,.51,1.43),(-.3,.86,.52,1.40),
-        (.4,.90,.52,1.43),(1.0,.92,.54,1.47),(1.55,.88,.56,1.43),
-        (1.98,.8,.60,1.35),(2.24,.66,.69,1.23)],paint,48)
-    loft_surface("Tapered curved cabin",[
-        (-1.18,.69,1.34,1.43),(-.96,.71,1.35,1.72),(-.64,.68,1.36,1.98),
-        (-.25,.65,1.36,2.04),(.22,.65,1.36,2.02),(.59,.68,1.36,1.82),
-        (.86,.69,1.36,1.48)],paint,40)
+    loft_surface("Sculpted one-piece body", body_stations, paint, 48)
+    loft_surface("Tapered curved cabin", cabin_stations, paint, 40)
     # Front and rear windscreen surfaces follow the sloping cabin pillars.
     for glass_name, coords in [
         ("Curved front windscreen",[(.72,-.61,1.47),(.59,-.48,1.76),(.59,.48,1.76),(.72,.61,1.47)]),
@@ -183,30 +191,31 @@ def build_curved_car(color):
         tube("Lower rocker trim",[(1.0,side*.91,.57),(.35,side*.92,.52),(-.55,side*.92,.52),(-1.0,side*.9,.57)],black,.03)
         sphere_detail("Flush chrome door handle",(-.25,side*.93,1.22),(.13,.025,.023),alloy)
         sphere_detail("Aerodynamic side mirror",(.67,side*.82,1.55),(.16,.12,.07),paint)
-        for x in (-1.43,1.43):
+        for x in wheel_x_positions:
             y=side*.87; z=.69
             bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=20,location=(x,y,z))
             tire=bpy.context.object; tire.name="Performance tyre"; tire.rotation_euler[0]=math.radians(90)
-            tire.scale=(.405,.405,.155); tire.data.materials.append(rubber)
+            tire.scale=(wheel_radius,wheel_radius,wheel_width); tire.data.materials.append(rubber)
             for p in tire.data.polygons: p.use_smooth=True
             bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=12,location=(x,y+side*.11,z))
             rim=bpy.context.object; rim.name="Forged alloy rim"; rim.rotation_euler[0]=math.radians(90)
-            rim.scale=(.29,.29,.025); rim.data.materials.append(alloy)
+            rim.scale=(wheel_radius*.72,wheel_radius*.72,.025); rim.data.materials.append(alloy)
             for p in rim.data.polygons: p.use_smooth=True
-            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.25,depth=.035,location=(x,y+side*.1,z),rotation=(math.radians(90),0,0))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=wheel_radius*.62,depth=.035,location=(x,y+side*.1,z),rotation=(math.radians(90),0,0))
             disc=bpy.context.object; disc.name="Ventilated brake disc"; disc.data.materials.append(alloy)
             for k in range(5):
                 a=2*math.pi*k/5
                 tube("Swept alloy wheel spoke",[
                     (x+.055*math.cos(a),y+side*.14,z+.055*math.sin(a)),
-                    (x+.17*math.cos(a+.12),y+side*.14,z+.17*math.sin(a+.12)),
-                    (x+.27*math.cos(a+.2),y+side*.14,z+.27*math.sin(a+.2))],alloy,.02)
+                    (x+wheel_radius*.42*math.cos(a+.12),y+side*.14,z+.17*math.sin(a+.12)),
+                    (x+wheel_radius*.67*math.cos(a+.2),y+side*.14,z+.27*math.sin(a+.2))],alloy,.02)
             sphere_detail("Wheel hub",(x,y+side*.15,z),(.06,.025,.06),black)
-        for x in (-1.43,1.43):
+        for x in wheel_x_positions:
             pts=[]
             for i in range(17):
                 a=math.radians(15+i*150/16)
-                pts.append((x+.48*math.cos(a),side*.91,.69+.48*math.sin(a)))
+                arch_radius = wheel_radius * 1.18
+                pts.append((x+arch_radius*math.cos(a),side*.91,.69+arch_radius*math.sin(a)))
             tube("Rolled wheel arch",pts,paint,.022)
         tube("Hood power crease",[(2.0,side*.22,1.25),(1.4,side*.34,1.4),(.9,side*.4,1.43)],paint,.012)
         sphere_detail("LED headlamp",(2.12,side*.59,1.13),(.16,.23,.09),white)
@@ -267,7 +276,7 @@ def main():
                 if color and len(color) >= 3:
                     body_color = color
                     break
-        build_curved_car(body_color)
+        build_curved_car(body_color, plan.get("vehicle_profile"))
     else:
         for spec in plan["objects"]:
             add_object(spec)
