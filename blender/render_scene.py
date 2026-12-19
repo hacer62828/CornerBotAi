@@ -262,28 +262,20 @@ def build_2018_mustang_s550(color):
     def body_loft(name,stations,material):
         verts=[]; faces=[]; n=16
         for x,w,bottom,shoulder,top,roofw in stations:
-            sec=[
-                (0,bottom),(-.78*w,bottom+.015),(-.96*w,bottom+.10),
-                (-w,shoulder),(-.97*w,shoulder+.07),(-.84*w,top-.12),
-                (-roofw,top),(-.55*roofw,top+.015),(.55*roofw,top+.015),
-                (roofw,top),(.84*w,top-.12),(.97*w,shoulder+.07),
-                (w,shoulder),(.96*w,bottom+.10),(.78*w,bottom+.015),(0,bottom)
-            ]
+            sec=[(0,bottom),(-.78*w,bottom+.015),(-.96*w,bottom+.10),(-w,shoulder),(-.97*w,shoulder+.07),(-.84*w,top-.12),(-roofw,top),(-.55*roofw,top+.015),(.55*roofw,top+.015),(roofw,top),(.84*w,top-.12),(.97*w,shoulder+.07),(w,shoulder),(.96*w,bottom+.10),(.78*w,bottom+.015),(0,bottom)]
             verts.extend((x,y,z) for y,z in sec)
         for i in range(len(stations)-1):
+            xmid=(stations[i][0]+stations[i+1][0])*.5
             for j in range(n-1):
-                # Leave the side-window apertures open in the greenhouse shell
-                # so the transparent glazing and cabin are actually visible.
-                if name == "S550 fastback roof and greenhouse" and j in (3,4,5,9,10,11):
-                    continue
-                a=i*n+j; faces.append((a,a+1,a+n+1,a+n))
+                side_band=(-.98<=xmid<=.48 and j in (3,4,5,9,10,11))
+                if name=="2018 Mustang GT one-piece body" and side_band: continue
+                if name=="S550 fastback roof and greenhouse" and j in (3,4,5,9,10,11): continue
+                k=i*n+j; faces.append((k,k+1,k+n+1,k+n))
         faces.extend([tuple(reversed(range(n))),tuple((len(stations)-1)*n+j for j in range(n))])
-        me=bpy.data.meshes.new(name+" mesh"); me.from_pydata(verts,[],faces)
-        me.materials.append(material); me.update()
+        me=bpy.data.meshes.new(name+" mesh"); me.from_pydata(verts,[],faces); me.materials.append(material); me.update()
         ob=bpy.data.objects.new(name,me); bpy.context.collection.objects.link(ob)
         for p in me.polygons: p.use_smooth=True
-        sub=ob.modifiers.new("Sculpted body smoothing","SUBSURF")
-        sub.levels=1; sub.render_levels=2
+        sub=ob.modifiers.new("Sculpted body smoothing","SUBSURF"); sub.levels=1; sub.render_levels=2
         return ob
 
     def panel(name,verts,material,thick=.012):
@@ -330,29 +322,30 @@ def build_2018_mustang_s550(color):
         tube("Door seam",[(.72,side*.98,1.02),(.66,side*1.00,.72),(.56,side*1.00,.36),(-.98,side*.99,.34),(-1.08,side*.96,1.02)],black,.008)
         tube("Side skirt",[(.96,side*.99,.34),(.25,side*1.01,.29),(-.72,side*1.00,.29),(-1.12,side*.96,.35)],black,.028)
         sphere_detail("Flush door handle",(-.34,side*1.005,.93),(.12,.018,.022),chrome)
-        sphere_detail("S550 mirror",(.76,side*.84,1.29),(.14,.13,.085),paint)
+        tube("Mirror mounting stalk",[(.72,side*.70,1.20),(.75,side*.79,1.26),(.76,side*.86,1.29)],black,.025)
+        sphere_detail("S550 mirror",(.76,side*.91,1.31),(.14,.13,.085),paint)
 
         # Large 19-inch wheels and visible five-spoke GT rims.
         for x in (-1.52,1.48):
             z=.43
-            bpy.ops.mesh.primitive_torus_add(major_segments=72,minor_segments=24,location=(x,side*.91,z))
+            bpy.ops.mesh.primitive_torus_add(major_segments=72,minor_segments=24,location=(x,side*.94,z))
             tire=bpy.context.object; tire.name="Low profile 19 inch tire"
-            tire.rotation_euler[0]=math.radians(90); tire.scale=(.43,.43,.16)
+            tire.rotation_euler[0]=math.radians(90); tire.scale=(.43,.43,.20)
             tire.data.materials.append(rubber)
             for p in tire.data.polygons:p.use_smooth=True
-            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.315,depth=.045,location=(x,side*1.055,z),rotation=(math.radians(90),0,0))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.315,depth=.045,location=(x,side*1.075,z),rotation=(math.radians(90),0,0))
             rim=bpy.context.object; rim.name="19 inch five spoke alloy"; rim.data.materials.append(alloy)
             bevel=rim.modifiers.new("Machined rim edge","BEVEL"); bevel.width=.012; bevel.segments=3
             for k in range(5):
                 a=2*math.pi*k/5
-                tube("Five spoke wheel",[(x+.07*math.cos(a),side*1.085,z+.07*math.sin(a)),
-                     (x+.20*math.cos(a+.12),side*1.085,z+.20*math.sin(a+.12)),
-                     (x+.29*math.cos(a+.18),side*1.085,z+.29*math.sin(a+.18))],chrome,.022)
+                tube("Five spoke wheel",[(x+.07*math.cos(a),side*1.105,z+.07*math.sin(a)),
+                     (x+.20*math.cos(a+.12),side*1.105,z+.20*math.sin(a+.12)),
+                     (x+.29*math.cos(a+.18),side*1.105,z+.29*math.sin(a+.18))],chrome,.022)
             sphere_detail("Wheel centre cap",(x,side*1.09,z),(.075,.025,.075),black)
             # Brake rotor and red caliper behind the spokes.
-            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.27,depth=.018,location=(x,side*1.025,z),rotation=(math.radians(90),0,0))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=64,radius=.27,depth=.018,location=(x,side*1.035,z),rotation=(math.radians(90),0,0))
             rotor=bpy.context.object; rotor.name="Ventilated brake rotor"; rotor.data.materials.append(chrome)
-            sphere_detail("Red brake caliper",(x+.19,side*1.045,z+.04),(.055,.025,.14),red)
+            sphere_detail("Red brake caliper",(x+.19,side*1.055,z+.04),(.055,.025,.14),red)
             arch=[]
             for i in range(31):
                 a=math.radians(5+i*170/30)
