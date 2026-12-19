@@ -17,6 +17,7 @@ def arguments():
     parser.add_argument("--plan", required=True)
     parser.add_argument("--blend-out", required=True)
     parser.add_argument("--preview-out", required=True)
+    parser.add_argument("--glb-out", required=True)
     return parser.parse_args(values)
 
 
@@ -164,6 +165,7 @@ def main():
     scene.render.image_settings.color_mode = "RGBA"
     bpy.ops.wm.save_as_mainfile(filepath=args.blend_out)
     bpy.ops.render.render(write_still=True)
+    bpy.ops.export_scene.gltf(filepath=args.glb_out, export_format="GLB")
 
 
 if __name__ == "__main__":
