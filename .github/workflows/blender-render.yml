@@ -39,7 +39,7 @@ jobs:
           blender --background --python blender/render_scene.py -- \
             --plan /tmp/cornerbot-scene.json \
             --blend-out /tmp/cornerbot-project.blend \
-            --preview-out /tmp/cornerbot-preview.png \\
+            --preview-out /tmp/cornerbot-preview.png \
             --glb-out /tmp/cornerbot-model.glb
 
           python3 - <<'PY'
