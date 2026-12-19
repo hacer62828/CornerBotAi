@@ -272,6 +272,10 @@ def build_2018_mustang_s550(color):
             verts.extend((x,y,z) for y,z in sec)
         for i in range(len(stations)-1):
             for j in range(n-1):
+                # Leave the side-window apertures open in the greenhouse shell
+                # so the transparent glazing and cabin are actually visible.
+                if name == "S550 fastback roof and greenhouse" and j in (3,4,5,9,10,11):
+                    continue
                 a=i*n+j; faces.append((a,a+1,a+n+1,a+n))
         faces.extend([tuple(reversed(range(n))),tuple((len(stations)-1)*n+j for j in range(n))])
         me=bpy.data.meshes.new(name+" mesh"); me.from_pydata(verts,[],faces)
@@ -319,10 +323,10 @@ def build_2018_mustang_s550(color):
     panel("Fastback rear glass",[(-1.43,-.53,1.24),(-.99,-.51,1.54),(-.99,.51,1.54),(-1.43,.53,1.24)],glass,.008)
     for side in (-1,1):
         y=side*.545
-        panel("Front door glass",[(.42,y,1.28),(.22,y,1.48),(-.38,y,1.50),(-.38,y,1.24)],glass,.008)
-        panel("Rear quarter glass",[(-.47,y,1.49),(-.90,y,1.45),(-1.26,y,1.27),(-.47,y,1.26)],glass,.008)
-        tube("Black window surround",[(.88,side*.56,1.22),(.44,side*.55,1.49),(-.45,side*.55,1.53),(-.93,side*.55,1.47),(-1.45,side*.56,1.22)],black,.018)
-        tube("B pillar",[( -.40,side*.56,1.25),(-.40,side*.56,1.50)],black,.022)
+        panel("Front door glass",[(.42,side*.685,1.28),(.22,side*.685,1.48),(-.38,side*.685,1.50),(-.38,side*.685,1.24)],glass,.008)
+        panel("Rear quarter glass",[(-.47,side*.685,1.49),(-.90,side*.685,1.45),(-1.26,side*.685,1.27),(-.47,side*.685,1.26)],glass,.008)
+        tube("Black window surround",[(.88,side*.69,1.22),(.44,side*.69,1.49),(-.45,side*.69,1.53),(-.93,side*.69,1.47),(-1.45,side*.69,1.22)],black,.018)
+        tube("B pillar",[( -.40,side*.695,1.25),(-.40,side*.695,1.50)],black,.022)
         tube("Door seam",[(.72,side*.98,1.02),(.66,side*1.00,.72),(.56,side*1.00,.36),(-.98,side*.99,.34),(-1.08,side*.96,1.02)],black,.008)
         tube("Side skirt",[(.96,side*.99,.34),(.25,side*1.01,.29),(-.72,side*1.00,.29),(-1.12,side*.96,.35)],black,.028)
         sphere_detail("Flush door handle",(-.34,side*1.005,.93),(.12,.018,.022),chrome)
