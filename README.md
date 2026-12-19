@@ -8,9 +8,11 @@ Corner Bot AI is an independent assistant project. Its first milestone is a serv
 - Health check: https://cornerbot-ai-api.silsalkurainers.workers.dev/health
 - Chat endpoint: `POST https://cornerbot-ai-api.silsalkurainers.workers.dev/v1/chat/completions`
 
-The chat endpoint requires the private `API_KEY` Worker secret. Until that secret is configured, chat requests return `503 API authentication is not configured`. The playground asks for the key and keeps it only in page memory; it does not save chats or the key.
+The chat endpoint requires the private `API_KEY` Worker secret. A temporary development secret is configured on the live Worker as of 2026-12-19; its value is not stored in this repository. The playground asks for the key and keeps it only in page memory; it does not save chats or the key.
 
-### Configure the temporary development key
+Keep the development key private. Do not put it in GitHub or inside an Android APK. This temporary bearer-key setup is for development; the planned app will use a proper user-authentication flow.
+
+### Rotate the temporary development key
 
 In the Cloudflare dashboard, open Workers & Pages → `cornerbot-ai-api` → Settings → Variables and Secrets → Add → Secret.
 
@@ -18,7 +20,7 @@ In the Cloudflare dashboard, open Workers & Pages → `cornerbot-ai-api` → Set
 - Value: generate a long, unique random value and keep it private.
 - Save and deploy the Worker.
 
-Then open the playground link, paste that same value into the API-key field, and send a message. Do not put this key in GitHub or inside an Android APK. This temporary bearer-key setup is for development; the planned app will use a proper user-authentication flow.
+Then open the playground link and paste that same value into the API-key field. Do not commit the key.
 
 ## Current backend
 
@@ -54,7 +56,7 @@ curl https://cornerbot-ai-api.silsalkurainers.workers.dev/v1/chat/completions \
 
 ## Next milestones
 
-1. Finish the temporary API-key setup and verify live chat requests.
+1. Verify live chat requests with the configured temporary development key.
 2. Build the native Android client.
 3. Add Google sign-in and persistent chat storage/memory.
 4. Curate a training dataset and train a custom LoRA adapter for Corner Bot.
