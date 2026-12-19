@@ -96,7 +96,7 @@ async function createBlenderJob(request, env) {
   let existing = null;
   if (body.projectId) existing = await env.BLENDER_KV.get("projects/" + projectId + "/scene.json", "json");
   let plan;
-  const isVehicleRequest = /\\b(car|mustang|vehicle|automobile|coupe|sports car|truck)\\b/i.test(prompt);
+  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck)\b/i.test(prompt);
   if (isVehicleRequest && !existing) {
     // Vehicle geometry is generated directly by Blender's dedicated curved-body builder.
     // Do not make a small language model invent dozens of primitive objects first.
