@@ -299,18 +299,18 @@ def build_2018_mustang_s550(color):
     ],paint)
 
     # Glass is dark and clearly divided by the B-pillar.
-    panel("Panoramic raked windshield",[(.87,-.57,1.25),(.40,-.55,1.53),(.40,.55,1.53),(.87,.57,1.25)],glass,.008)
-    panel("Fastback rear glass",[(-1.43,-.57,1.24),(-.99,-.54,1.54),(-.99,.54,1.54),(-1.43,.57,1.24)],glass,.008)
+    panel("Panoramic raked windshield",[(.87,-.53,1.25),(.40,-.51,1.53),(.40,.51,1.53),(.87,.53,1.25)],glass,.008)
+    panel("Fastback rear glass",[(-1.43,-.53,1.24),(-.99,-.51,1.54),(-.99,.51,1.54),(-1.43,.53,1.24)],glass,.008)
     for side in (-1,1):
-        y=side*.665
+        y=side*.545
         panel("Front door glass",[(.42,y,1.28),(.22,y,1.48),(-.38,y,1.50),(-.38,y,1.24)],glass,.008)
         panel("Rear quarter glass",[(-.47,y,1.49),(-.90,y,1.45),(-1.26,y,1.27),(-.47,y,1.26)],glass,.008)
-        tube("Black window surround",[(.88,side*.69,1.22),(.44,side*.68,1.49),(-.45,side*.68,1.53),(-.93,side*.68,1.47),(-1.45,side*.68,1.22)],black,.018)
-        tube("B pillar",[( -.40,side*.685,1.25),(-.40,side*.685,1.50)],black,.022)
+        tube("Black window surround",[(.88,side*.56,1.22),(.44,side*.55,1.49),(-.45,side*.55,1.53),(-.93,side*.55,1.47),(-1.45,side*.56,1.22)],black,.018)
+        tube("B pillar",[( -.40,side*.56,1.25),(-.40,side*.56,1.50)],black,.022)
         tube("Door seam",[(.72,side*.98,1.02),(.66,side*1.00,.72),(.56,side*1.00,.36),(-.98,side*.99,.34),(-1.08,side*.96,1.02)],black,.008)
         tube("Side skirt",[(.96,side*.99,.34),(.25,side*1.01,.29),(-.72,side*1.00,.29),(-1.12,side*.96,.35)],black,.028)
         sphere_detail("Flush door handle",(-.34,side*1.005,.93),(.12,.018,.022),chrome)
-        sphere_detail("S550 mirror",(.76,side*.81,1.30),(.15,.13,.075),paint)
+        sphere_detail("S550 mirror",(.76,side*.64,1.30),(.15,.12,.075),paint)
 
         # Large 19-inch wheels and visible five-spoke GT rims.
         for x in (-1.52,1.48):
@@ -378,25 +378,25 @@ def build_2018_mustang_s550(color):
         for col in range(11):
             y=-.48+col*.096+(row%2)*.045
             if abs(y)<.51:
-                tube("Grille honeycomb cell",[(2.615,y-.025,z),(2.615,y,z+.022),(2.615,y+.025,z)],chrome,.006)
+                tube("Grille honeycomb cell",[(2.603,y-.025,z),(2.603,y,z+.022),(2.603,y+.025,z)],chrome,.006)
     # simplified chrome running-horse emblem on black grille.
-    sphere_detail("Chrome running horse emblem",(2.625,0,.875),(.018,.12,.045),chrome)
+    sphere_detail("Chrome running horse emblem",(2.605,0,.875),(.018,.12,.045),chrome)
     tube("Front lower splitter",[(2.53,-.86,.34),(2.68,-.58,.31),(2.70,0,.30),(2.68,.58,.31),(2.53,.86,.34)],black,.045)
 
     # Rear fascia, sequential tri-bar lamps, GT diffuser and quad exhaust.
     panel("Rear black valance",[(-2.625,-.72,.39),(-2.625,.72,.39),(-2.625,.66,.68),(-2.625,-.66,.68)],black,.025)
     for side in (-1,1):
         panel("2018 tri-bar rear lamp",[
-            (-2.645,side*.35,.79),(-2.645,side*.60,.79),
-            (-2.645,side*.60,1.105),(-2.645,side*.35,1.105)],black,.018)
+            (-2.63,side*.35,.79),(-2.63,side*.60,.79),
+            (-2.63,side*.60,1.105),(-2.63,side*.35,1.105)],black,.018)
         for k in range(3):
             y=side*(.39+k*.065)
-            tube("Red sequential tri-bar", [(-2.67,y,.82),(-2.67,y,1.075)],red,.018)
+            tube("Red sequential tri-bar", [(-2.65,y,.82),(-2.65,y,1.075)],red,.018)
         for off in (-.13,.13):
             bpy.ops.mesh.primitive_cylinder_add(vertices=48,radius=.075,depth=.12,
-                location=(-2.64,side*(.43+off),.40),rotation=(0,math.radians(90),0))
+                location=(-2.60,side*(.43+off),.40),rotation=(0,math.radians(90),0))
             ex=bpy.context.object; ex.name="Quad exhaust polished tip"; ex.data.materials.append(chrome)
-    tube("GT decklid spoiler",[(-2.18,-.78,1.05),(-2.36,-.45,1.10),(-2.38,0,1.11),(-2.36,.45,1.10),(-2.18,.78,1.05)],black,.035)
+    tube("GT decklid spoiler",[(-2.12,-.70,1.05),(-2.30,-.40,1.10),(-2.32,0,1.11),(-2.30,.40,1.10),(-2.12,.70,1.05)],black,.035)
     tube("Rear diffuser lower edge",[(-2.62,-.80,.30),(-2.70,0,.26),(-2.62,.80,.30)],black,.04)
     badge("GT",(-2.66,-.13,.95),(math.radians(90),0,math.radians(90)),.16,chrome)
 
