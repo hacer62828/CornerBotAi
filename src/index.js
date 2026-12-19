@@ -204,7 +204,7 @@ async function findCommonsPhotoCollection(prompt) {
   ];
   const found=[],seen=new Set();
   for(const item of searches) {
-    const queries=[item.q, base];
+    const queries=[item.q, base, base.replace(/\\bTT\\b/gi,""), base.replace(/\\bSSC\\b/gi,"").trim()];
     for(const query of queries) {
       try {
         const url=new URL("https://commons.wikimedia.org/w/api.php");
@@ -218,11 +218,12 @@ async function findCommonsPhotoCollection(prompt) {
           if(!info?.url||seen.has(title))continue;
           const mime=info.mime||info.thumbmime||"";
           if(!mime.startsWith("image/"))continue;
-          const lower=title.toLowerCase();
+          const meta=info.extmetadata||{};
+          const description=String(meta.ImageDescription?.value||meta.ObjectName?.value||"").replace(/<[^>]*>/g,"").toLowerCase();
+          const lower=(title+" "+description).toLowerCase();
           const isInterior=/interior|dashboard|cockpit|cabin|seat|steering/.test(lower);
           const wantsInterior=item.view.startsWith("Interior");
           if(wantsInterior!==isInterior && (wantsInterior || /interior|dashboard|cockpit/.test(lower))) continue;
-          const meta=info.extmetadata||{};
           seen.add(title);
           found.push({title:title.replace(/^File:/,""),imageUrl:info.thumburl||info.url,pageUrl:info.descriptionurl||("https://commons.wikimedia.org/wiki/"+encodeURIComponent(title.replace(/ /g,"_"))),view:item.view,license:(meta.LicenseShortName?.value||"See source page").replace(/<[^>]*>/g,"").slice(0,100),author:(meta.Artist?.value||"Unknown").replace(/<[^>]*>/g,"").slice(0,160)});
           break;
