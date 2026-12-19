@@ -835,49 +835,55 @@ def add_photo_collection(plan):
     if photo_collection:
         add_photo_collection(plan)
     else:
-        vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
-    city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
-    vehicle = any(word in request_text for word in vehicle_words)
-    is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
-    if city:
-        build_city(request_text)
-    elif vehicle:
-        body_color = [0.82, 0.035, 0.018, 1.0]
-        if "yellow" in request_text or "gold" in request_text:
-            body_color = [1.0, 0.62, 0.015, 1.0]
-        elif "blue" in request_text:
-            body_color = [0.025, 0.12, 0.72, 1.0]
-        elif "black" in request_text:
-            body_color = [0.018, 0.022, 0.028, 1.0]
-        elif "white" in request_text:
-            body_color = [0.88, 0.9, 0.92, 1.0]
-        elif "green" in request_text:
-            body_color = [0.025, 0.34, 0.07, 1.0]
-        elif "red" in request_text:
-            body_color = [0.72, 0.018, 0.012, 1.0]
-        requested_color = any(word in request_text for word in ("yellow", "gold", "blue", "black", "white", "green", "red"))
-        if not requested_color:
-            for spec in plan.get("objects", []):
-                color = spec.get("material", {}).get("color")
-                if color and len(color) >= 3:
-                    body_color = color
-                    break
-        is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
-        if is_2018_s550:
-            if "yellow" not in request_text and "gold" not in request_text:
-                body_color = [1.0, 0.72, 0.025, 1.0]
-            build_2018_mustang_s550(body_color, request_text)
-        elif is_ssc_aero:
-            build_ssc_ultimate_aero(body_color, request_text)
-        else:
-            build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
+        photo_collection = bool(plan.get("photo_collection"))
+    if photo_collection:
+        add_photo_collection(plan)
+        city = False
+        vehicle = False
+        is_2018_s550 = False
+        is_ssc_aero = False
     else:
-        for spec in plan["objects"]:
-            add_object(spec)
-
-
+    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+        city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
+        vehicle = any(word in request_text for word in vehicle_words)
+        is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
+        if city:
+            build_city(request_text)
+        elif vehicle:
+            body_color = [0.82, 0.035, 0.018, 1.0]
+            if "yellow" in request_text or "gold" in request_text:
+                body_color = [1.0, 0.62, 0.015, 1.0]
+            elif "blue" in request_text:
+                body_color = [0.025, 0.12, 0.72, 1.0]
+            elif "black" in request_text:
+                body_color = [0.018, 0.022, 0.028, 1.0]
+            elif "white" in request_text:
+                body_color = [0.88, 0.9, 0.92, 1.0]
+            elif "green" in request_text:
+                body_color = [0.025, 0.34, 0.07, 1.0]
+            elif "red" in request_text:
+                body_color = [0.72, 0.018, 0.012, 1.0]
+            requested_color = any(word in request_text for word in ("yellow", "gold", "blue", "black", "white", "green", "red"))
+            if not requested_color:
+                for spec in plan.get("objects", []):
+                    color = spec.get("material", {}).get("color")
+                    if color and len(color) >= 3:
+                        body_color = color
+                        break
+            is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
+            if is_2018_s550:
+                if "yellow" not in request_text and "gold" not in request_text:
+                    body_color = [1.0, 0.72, 0.025, 1.0]
+                build_2018_mustang_s550(body_color, request_text)
+            elif is_ssc_aero:
+                build_ssc_ultimate_aero(body_color, request_text)
+            else:
+                build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
+        else:
+            for spec in plan["objects"]:
+                add_object(spec)
     floor = None
-    if plan.get("ground", True):
+    if plan.get("ground", True) and not plan.get("photo_collection"):
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if vehicle else -0.62))
         floor = bpy.context.object
         floor.name = "Studio ground"
@@ -892,7 +898,10 @@ def add_photo_collection(plan):
 
     camera_spec = plan.get("camera", {})
     is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
-    if city:
+    if plan.get("photo_collection"):
+        camera_location = [0,-20,4.2]
+        camera_target = [0,0,4.0]
+    elif city:
         camera_location = [58,-72,58]
         camera_target = [0,0,10]
     elif is_ssc_aero:
@@ -924,8 +933,9 @@ def add_photo_collection(plan):
     scene.cycles.use_denoising = True
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.025
-    scene.render.resolution_x = 1024
-    scene.render.resolution_y = 1024
+    if not plan.get("photo_collection"):
+        scene.render.resolution_x = 1024
+        scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
