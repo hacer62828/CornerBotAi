@@ -65,7 +65,23 @@ def add_object(spec):
     obj = bpy.context.object
     obj.name = name
     obj.rotation_euler = rotation
-    obj.scale = spec["scale"]
+    # Normalize scale again at the renderer boundary. Old queued jobs and
+    # plans created before the Worker-side repair can still reach this script.
+    raw_scale = spec.get("scale", [1.0, 1.0, 1.0])
+    if isinstance(raw_scale, (int, float)):
+        raw_scale = [raw_scale, raw_scale, raw_scale]
+    if not isinstance(raw_scale, (list, tuple)):
+        raw_scale = [1.0, 1.0, 1.0]
+    safe_scale = []
+    for axis in range(3):
+        try:
+            value = float(raw_scale[axis])
+        except (IndexError, TypeError, ValueError):
+            value = 1.0
+        if not math.isfinite(value) or value == 0:
+            value = 1.0
+        safe_scale.append(max(0.01, min(100.0, abs(value))))
+    obj.scale = safe_scale
     obj.data.materials.append(make_material(spec))
 
     if spec["bevel"] > 0 and obj.type == "MESH":
