@@ -154,6 +154,15 @@ def build_curved_car(color):
         (-1.18,.69,1.34,1.43),(-.96,.71,1.35,1.72),(-.64,.68,1.36,1.98),
         (-.25,.65,1.36,2.04),(.22,.65,1.36,2.02),(.59,.68,1.36,1.82),
         (.86,.69,1.36,1.48)],paint,40)
+    # Front and rear windscreen surfaces follow the sloping cabin pillars.
+    for glass_name, coords in [
+        ("Curved front windscreen",[(.72,-.61,1.47),(.59,-.48,1.76),(.59,.48,1.76),(.72,.61,1.47)]),
+        ("Curved rear windscreen",[(-1.16,-.60,1.47),(-.94,-.48,1.75),(-.94,.48,1.75),(-1.16,.60,1.47)])
+    ]:
+        gm=bpy.data.meshes.new(glass_name); gm.from_pydata(coords,[],[(0,1,2,3)])
+        gm.materials.append(glass); go=bpy.data.objects.new(glass_name,gm)
+        bpy.context.collection.objects.link(go)
+        solid=go.modifiers.new("Laminated glass thickness","SOLIDIFY"); solid.thickness=.01
     for side in (-1,1):
         y=side*.67
         # Separate tinted glass surfaces sit inside the painted window frames.
@@ -239,6 +248,18 @@ def main():
     vehicle = any(word in request_text for word in ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck"))
     if vehicle:
         body_color = [0.82, 0.035, 0.018, 1.0]
+        if "yellow" in request_text or "gold" in request_text:
+            body_color = [1.0, 0.62, 0.015, 1.0]
+        elif "blue" in request_text:
+            body_color = [0.025, 0.12, 0.72, 1.0]
+        elif "black" in request_text:
+            body_color = [0.018, 0.022, 0.028, 1.0]
+        elif "white" in request_text:
+            body_color = [0.88, 0.9, 0.92, 1.0]
+        elif "green" in request_text:
+            body_color = [0.025, 0.34, 0.07, 1.0]
+        elif "red" in request_text:
+            body_color = [0.72, 0.018, 0.012, 1.0]
         for spec in plan.get("objects", []):
             color = spec.get("material", {}).get("color")
             if color and len(color) >= 3:
