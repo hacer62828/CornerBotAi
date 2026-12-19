@@ -185,7 +185,7 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   const content = [{
     type: "text",
     text: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null) +
-      "\nUse the attached real-world reference photos as the primary source of truth. Identify the exact model/version where possible. Study silhouette, proportions, panel layout, distinctive details, and materials. Do not copy the photos as flat planes. Produce a detailed Blender scene plan using the required JSON schema. For vehicles, additionally include vehicle_profile with body_stations and cabin_stations arrays; each station is [x, half_width, bottom_z, top_z] in metres, with 8-16 stations running from rear to front. Also include wheel_x_positions (two axle x coordinates), wheel_radius and wheel_width. Match the reference proportions rather than using a generic sports coupe. Return ONLY JSON."
+      "\nUse the attached real-world reference photos as the primary source of truth. Identify the exact manufacturer, model, generation and year. Do not treat every vehicle as a sports coupe: determine whether it is a sedan, hatchback, wagon, SUV, pickup, coupe or convertible and reproduce its correct proportions, roofline, hood, trunk, grille, lamps, glasshouse and wheelbase. Study silhouette, panel layout, distinctive details and materials. Do not copy photos as flat planes. Produce a detailed Blender scene plan using the required JSON schema. For vehicles, include vehicle_profile with 8-16 body_stations and 6-16 cabin_stations; each station is [x, half_width, bottom_z, top_z] in metres, ordered rear-to-front. Also include two wheel_x_positions, wheel_radius and wheel_width. Include design_notes describing distinctive body features and a body_style string. Ensure dimensions and stations fit the exact requested model rather than a generic coupe. Return ONLY JSON.
   }];
   for (const reference of references) {
     try {
@@ -211,7 +211,7 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     chat_template_kwargs: { enable_thinking: false },
     response_format: { type: "json_object" },
   });
-  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible)\b/i.test(prompt);
+  const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
   let plan;
   try {
     plan = validateScene(parseSceneJson(result), isVehicleRequest);
