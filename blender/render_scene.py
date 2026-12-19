@@ -153,11 +153,14 @@ def build_curved_car(color, profile=None, request_text=""):
         (-1.18,.69,1.34,1.43),(-.96,.71,1.35,1.72),(-.64,.68,1.36,1.98),
         (-.25,.65,1.36,2.04),(.22,.65,1.36,2.02),(.59,.68,1.36,1.82),
         (.86,.69,1.36,1.48)]
-    body_stations = profile.get("body_stations") or default_body
-    cabin_stations = profile.get("cabin_stations") or default_cabin
-    wheel_x_positions = profile.get("wheel_x_positions") or [-1.43, 1.43]
-    wheel_radius = float(profile.get("wheel_radius", 0.405))
-    wheel_width = float(profile.get("wheel_width", 0.155))
+    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
+    ssc_body = [(-2.42,.78,.34,.82),(-2.25,.91,.30,.91),(-1.92,.98,.29,.98),(-1.52,1.00,.29,1.02),(-1.08,.98,.30,1.00),(-.62,.94,.31,.96),(-.12,.91,.32,.94),(.42,.91,.32,.96),(.92,.94,.31,1.00),(1.38,.92,.30,.99),(1.82,.82,.32,.91),(2.18,.68,.36,.78),(2.38,.52,.40,.68)]
+    ssc_cabin = [(-1.32,.68,.82,.91),(-1.12,.70,.83,1.12),(-.82,.67,.84,1.38),(-.48,.63,.85,1.49),(-.12,.61,.85,1.51),(.24,.62,.85,1.46),(.57,.66,.84,1.28),(.78,.68,.83,1.02)]
+    body_stations = ssc_body if is_ssc_aero else (profile.get("body_stations") or default_body)
+    cabin_stations = ssc_cabin if is_ssc_aero else (profile.get("cabin_stations") or default_cabin)
+    wheel_x_positions = [-1.42, 1.42] if is_ssc_aero else (profile.get("wheel_x_positions") or [-1.43, 1.43])
+    wheel_radius = float(.37 if is_ssc_aero else profile.get("wheel_radius", 0.405))
+    wheel_width = float(.22 if is_ssc_aero else profile.get("wheel_width", 0.155))
     paint=mat_new("Automotive metallic paint",color,0.68,0.2)
     glass=mat_new("Transparent automotive glazing",(0.12,0.17,0.20),0.05,0.08)
     glass.node_tree.nodes.clear()
@@ -246,6 +249,20 @@ def build_curved_car(color, profile=None, request_text=""):
         tube("Front grille slat",[(2.28,-.38,z),(2.31,0,z),(2.28,.38,z)],alloy,.011)
     tube("Front splitter",[(2.22,-.78,.53),(2.34,0,.49),(2.22,.78,.53)],black,.04)
     tube("Rear diffuser",[(-2.2,-.75,.54),(-2.3,0,.49),(-2.2,.75,.54)],black,.03)
+    if is_ssc_aero:
+        for side in (-1,1):
+            panel("SSC Ultimate Aero side intake",[(.12,side*.91,.72),(-.48,side*.96,.70),(-.78,side*.91,.91),(-.16,side*.87,.93)],black,.018)
+            for k in range(3):
+                x=-.12-k*.13
+                tube("SSC side intake louvre",[(x,side*.975,.75),(x-.05,side*.976,.87)],alloy,.009)
+        tube("SSC rear wing",[(-1.95,-.78,1.08),(-2.02,0,1.13),(-1.95,.78,1.08)],black,.045)
+        for side in (-1,1):
+            tube("SSC rear wing support",[(-1.83,side*.42,.88),(-1.98,side*.42,1.10)],alloy,.025)
+            sphere_detail("SSC rear deck vent",(-1.68,side*.48,.99),(.26,.12,.018),black)
+        bpy.ops.object.text_add(location=(2.365,-.10,.66),rotation=(math.radians(90),0,math.radians(90)))
+        ssc_badge=bpy.context.object; ssc_badge.name="SSC nose emblem"
+        ssc_badge.data.body="SSC"; ssc_badge.data.size=.095; ssc_badge.data.extrude=.002
+        ssc_badge.data.materials.append(alloy)
     sphere_detail("Dashboard",(.42,0,1.28),(.25,.48,.12),black)
     sphere_detail("Centre console",(-.05,0,1.14),(.62,.13,.09),leather)
     bpy.ops.mesh.primitive_torus_add(major_segments=48,minor_segments=12,location=(.27,-.27,1.245),rotation=(0,math.radians(90),0))
@@ -553,7 +570,7 @@ def main():
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
     vehicle = any(word in request_text for word in vehicle_words)
     if vehicle:
         body_color = [0.82, 0.035, 0.018, 1.0]
