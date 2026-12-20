@@ -43,3 +43,24 @@ jobs:
       - name: Import original GLB into Blender
         run: |
           blender --background --python-expr "import bpy; bpy.ops.import_scene.gltf(filepath='/tmp/source.glb'); meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']; print('Imported mesh objects:', len(meshes)); assert meshes"
+
+      - name: Render imported source model through Corner Bot pipeline
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          source=json.loads(pathlib.Path("/tmp/source.json").read_text())
+          plan={"request":"supply crate","title":source["title"],"objects":[],"ground":True,
+                "camera":{"location":[7,-9,7],"target":[0,0,0]},
+                "palette":{"primary":[0.8,0.2,0.1,1],"secondary":[0.1,0.1,0.1,1],"tertiary":None}}
+          pathlib.Path("/tmp/test-plan.json").write_text(json.dumps(plan))
+          PY
+          blender --background --python blender/render_scene.py -- \
+            --plan /tmp/test-plan.json \
+            --model-file /tmp/source.glb \
+            --model-manifest /tmp/source.json \
+            --blend-out /tmp/test-project.blend \
+            --preview-out /tmp/test-preview.png \
+            --glb-out /tmp/test-export.glb
+          test -s /tmp/test-project.blend
+          test -s /tmp/test-preview.png
+          test -s /tmp/test-export.glb
