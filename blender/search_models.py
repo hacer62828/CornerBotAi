@@ -82,13 +82,71 @@ def is_environment_asset(item, query):
         return False
     return bool(found & place_terms)
 
+def _normalise_cityjson_api(payload):
+    """Combine the 3DBAG CityJSONFeatures API response into one CityJSON document."""
+    if not isinstance(payload,dict) or not isinstance(payload.get("metadata"),dict):
+        raise RuntimeError("3DBAG API response is missing CityJSON metadata.")
+    features=payload.get("features")
+    if not isinstance(features,list):
+        feature=payload.get("feature")
+        features=[feature] if isinstance(feature,dict) else []
+    if not features:
+        raise RuntimeError("3DBAG API response contains no building features.")
+    metadata=payload["metadata"]
+    vertices=[]
+    city_objects={}
+    object_count=0
+    for feature_index,feature in enumerate(features):
+        if not isinstance(feature,dict):
+            continue
+        feature_vertices=feature.get("vertices")
+        feature_objects=feature.get("CityObjects")
+        if not isinstance(feature_vertices,list) or not isinstance(feature_objects,dict):
+            continue
+        offset=len(vertices)
+        vertices.extend(feature_vertices)
+        id_map={key:"%s_%s"%(feature_index,key) for key in feature_objects}
+        for old_id,obj in feature_objects.items():
+            if not isinstance(obj,dict):
+                continue
+            copied=json.loads(json.dumps(obj))
+            for geometry in copied.get("geometry",[]) if isinstance(copied.get("geometry"),list) else []:
+                if isinstance(geometry,dict) and "boundaries" in geometry:
+                    def shift_indices(node):
+                        if isinstance(node,list):
+                            return [shift_indices(value) for value in node]
+                        if isinstance(node,int) and not isinstance(node,bool):
+                            return node+offset
+                        return node
+                    geometry["boundaries"]=shift_indices(geometry["boundaries"])
+            copied["children"]=[id_map.get(child,child) for child in copied.get("children",[])]
+            copied["parents"]=[id_map.get(parent,parent) for parent in copied.get("parents",[])]
+            city_objects[id_map[old_id]]=copied
+            object_count+=1
+    if not vertices or not city_objects:
+        raise RuntimeError("3DBAG API did not return supported CityJSONFeature geometry.")
+    document={
+        "type":"CityJSON",
+        "version":str(payload.get("version") or metadata.get("version") or "2.0"),
+        "metadata":metadata,
+        "CityObjects":city_objects,
+        "vertices":vertices
+    }
+    if isinstance(metadata.get("transform"),dict):
+        document["transform"]=metadata["transform"]
+    return document, len(features), object_count
+
+
 def download(url, dest, format="glb"):
     if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
-    req=urllib.request.Request(url,headers={"User-Agent":UA})
+    req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"application/json, model/gltf-binary, */*"})
     with urllib.request.urlopen(req,timeout=90) as r:
         final=urllib.parse.urlsplit(r.geturl())
         if final.scheme!="https": raise RuntimeError("Unsafe model download redirect")
-        data=r.read(200*1024*1024+1)
+        if format=="glb":
+            data=r.read(200*1024*1024+1)
+        else:
+            data=r.read(100*1024*1024+1)
     if len(data)<16 or len(data)>200*1024*1024: raise RuntimeError("Model file size is outside allowed limits")
     if format=="cityjson":
         try:
@@ -97,11 +155,21 @@ def download(url, dest, format="glb"):
             raise RuntimeError("Selected CityJSON source did not return valid JSON") from error
         if payload.get("type")!="CityJSON" or not isinstance(payload.get("CityObjects"),dict) or not isinstance(payload.get("vertices"),list):
             raise RuntimeError("Selected JSON file is not a valid CityJSON city model")
+        output=data
+    elif format=="cityjson_api":
+        try:
+            payload=json.loads(data.decode("utf-8"))
+        except Exception as error:
+            raise RuntimeError("3DBAG API did not return valid JSON") from error
+        document,feature_count,object_count=_normalise_cityjson_api(payload)
+        print("3DBAG CityJSONFeatures:",feature_count,"features;",object_count,"objects")
+        output=json.dumps(document,separators=(",",":")).encode("utf-8")
     elif format=="glb":
         if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
+        output=data
     else:
         raise RuntimeError("Unsupported 3D source format: "+str(format))
-    Path(dest).write_bytes(data)
+    Path(dest).write_bytes(output)
 def flatten_items(payload):
     """Return asset records from the public 3DAssets.dev search response."""
     if isinstance(payload, list):
@@ -501,16 +569,20 @@ def search_3dbag_cityjson(query, category):
         return []
     if requested - generic_city_terms:
         return []
+    api_url="https://api.3dbag.nl/collections/pand/items?"+urllib.parse.urlencode({
+        "bbox":"85000.00,446700.034,85300.011,447000.0",
+        "limit":"100"
+    })
     return [(0.67,{
-        "source":"3DBAG / TU Delft CityJSON",
-        "title":"3DBAG Netherlands — real 3D building tile 9-284-556",
+        "source":"3DBAG / TU Delft CityJSON API",
+        "title":"Delft — 300 m 3D building district sample",
         "assetPage":"https://3dbag.nl/en/download",
-        "downloadUrl":"https://3d.bk.tudelft.nl/opendata/cityjson/3dcities/v2.0/9-284-556.city.json",
+        "downloadUrl":api_url,
         "license":"CC BY 4.0",
-        "attribution":"© 3DBAG by tudelft3d and 3DGI. https://docs.3dbag.nl/en/copyright/",
-        "description":"Real georeferenced building geometry in CityJSON format; sample tile, not a complete city.",
-        "format":"cityjson",
-        "sourceNote":"CityJSON tile from 3DBAG; the importer converts its source geometry into editable Blender meshes."
+        "attribution":"© 3DBAG by tudelft3d and 3DGI. https://creativecommons.org/licenses/by/4.0/ ; source: https://docs.3dbag.nl/en/copyright/",
+        "description":"A 300-metre district sample of real 3D building geometry from Delft, Netherlands.",
+        "format":"cityjson_api",
+        "sourceNote":"Downloaded as CityJSONFeatures from the official 3DBAG API and converted to editable CityJSON meshes. This is a district sample, not the entire city."
     })]
 def main():
     p=argparse.ArgumentParser()
@@ -561,6 +633,9 @@ def main():
     print("Selected:",selected["title"],"from",selected["source"],"match score",round(score,3))
     model_format=selected.get("format","glb")
     download(selected["downloadUrl"],args.model,model_format)
+    if model_format=="cityjson_api":
+        selected["sourceFormat"]=model_format
+        model_format="cityjson"
     selected.update({"matchScore":round(score,3),"category":category,"localPath":args.model,"format":model_format})
     Path(args.output).write_text(json.dumps(selected,indent=2),encoding="utf-8")
     print("Downloaded original",model_format,"source:",args.model)
