@@ -256,7 +256,7 @@ def search_3d_asset_server(query, category):
             print("3D Asset Server search failed:",variant,str(error)[:180])
     ranked=[]
     for item in assets_by_id.values():
-        if item.get("type")!="model" or item.get("downloadable") is not True:
+        if item.get("type")!="model" or item.get("downloadable") is not True or is_restricted_asset(item):
             continue
         if (item.get("price") or {}).get("free") is not True:
             continue
@@ -290,7 +290,7 @@ def search_3d_asset_server(query, category):
         except Exception as error:
             print("3D Asset Server details unavailable:",asset_id,str(error)[:140])
             continue
-        if not isinstance(detail,dict):
+        if not isinstance(detail,dict) or is_restricted_asset(detail):
             continue
         license_info=detail.get("license") or item.get("license") or {}
         license_name=str(license_info.get("name","")).strip()
