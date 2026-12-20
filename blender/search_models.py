@@ -7,7 +7,6 @@ UA = "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi; public 3D mode
 STOP = {"make","create","build","model","generate","a","an","the","of","for","please","with","from","in","on","to","3d","realistic","high","quality","object","model","yellow","gold","blue","black","white","green","red","silver","grey","gray","orange","purple","pink","brown","realistic","detailed","detailedly","high","low","poly","quality"}
 CATEGORY_TERMS = {
     "vehicle": ["car", "cars", "vehicle", "vehicles", "automobile", "truck", "motorcycle", "bus", "rally", "racing", "racecar", "coupe", "sedan", "suv", "pickup", "convertible", "hatchback", "wagon", "van", "supercar", "sports", "ssc", "ferrari", "porsche", "lamborghini", "bugatti", "mustang", "bmw", "audi", "toyota", "honda", "nissan", "tesla", "mercedes", "koenigsegg", "mclaren", "ultimate", "aero"],
-    "arena": ["arena", "arenas", "battle", "derby", "demolition", "stadium", "racetrack", "track", "circuit", "bumper"],
     "environment": ["city", "cities", "beach", "beaches", "environment", "scene", "landscape", "street", "streets", "downtown", "skyline", "urban", "coast", "coastal", "coastline", "island", "terrain", "forest", "desert", "mountain", "park", "village", "town", "suburb", "harbor", "harbour"],
     "architecture": ["building", "house", "architecture", "room", "bridge"],
     "furniture": ["furniture", "chair", "table", "sofa", "desk", "bed"],
@@ -52,8 +51,6 @@ def is_restricted_asset(item):
 def category_for(query):
     q=set(tokens(query))
     # Distinct scene types are routed before generic environments.
-    if q.intersection(set(CATEGORY_TERMS["arena"])):
-        return "arena"
     if q.intersection(set(CATEGORY_TERMS["environment"])):
         return "environment"
     for category, terms in CATEGORY_TERMS.items():
@@ -62,7 +59,7 @@ def category_for(query):
 
 def is_environment_asset(item, query):
     """Reject object-only matches when the request is for a complete place/scene."""
-    if category_for(query) not in ("environment","arena"):
+    if category_for(query) != "environment":
         return True
     identity = {}
     if isinstance(item, dict):
@@ -71,8 +68,8 @@ def is_environment_asset(item, query):
                 identity[key] = item[key]
     found=set(tokens(searchable_text(identity)))
     requested=set(tokens(query))
-    place_terms={"city","cities","beach","beaches","coast","coastline","arena","arenas"}
-    scene_terms={"environment","scene","landscape","urban","coastal","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park","cityscape","block","district","complex","neighborhood","neighbourhood","lagoon","stadium","racetrack","circuit","derby","demolition","motorsport","sports"}
+    place_terms={"city","cities","beach","beaches","coast","coastline"}
+    scene_terms={"environment","scene","landscape","urban","coastal","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park","cityscape","block","district","complex","neighborhood","neighbourhood","lagoon"}
     object_terms={"bus","car","truck","vehicle","dog","cat","animal","umbrella","chair","lamp","streetlight","pole","pennant","banner","sign","signpost","hut","house","building","tower","prop","item","character","person","boat","ship","fish","tree","ball","bat","stool","bench","mailbox","hydrant","planter","statue","sculpture"}
     vehicle_terms=set(CATEGORY_TERMS["vehicle"])
     if category_for(query)=="environment" and found & vehicle_terms and not requested & vehicle_terms:
@@ -198,7 +195,6 @@ def flatten_items(payload):
 def search_3dassets(query, category):
     category_queries = {
         "vehicle": ["car","vehicle","automobile","rally","sports car","supercar"],
-        "arena": ["arena","stadium","derby","bumper car"],
         "environment": ["city","beach","environment","landscape","urban","coastal"],
         "architecture": ["building","architecture","house"],
         "furniture": ["furniture","chair","table"],
@@ -317,8 +313,6 @@ def search_3d_asset_server(query, category):
     core_tokens=list(dict.fromkeys(tokens(query)))
     core_query=" ".join(core_tokens)
     variants=[query,core_query] if core_query else [query]
-    if category=="arena":
-        variants.extend(["game arena environment","indoor arena","vehicle game arena","bumper car arena"])
     if category=="environment":
         q=set(core_tokens)
         if q.intersection({"city","cities","urban","downtown","skyline"}):
@@ -414,7 +408,6 @@ def search_open_source_registry(query, category):
     if not isinstance(projects,list): return []
     category_terms={
         "vehicle":["vehicle","transport","transit","aircraft","automotive","car","rally"],
-        "arena":["arena","stadium","derby","motorsport","race track"],
         "environment":["environment","city","urban","landscape","coast","beach","terrain","village","town"],
         "architecture":["architecture","building","house"],
         "furniture":["furniture","interior","room"],
@@ -510,7 +503,7 @@ def search_nasa(query, category):
 
 def search_three_ws(query, category):
     """Search three.ws' public object-only GLB catalogue; objects are CC0 or CC-BY."""
-    if category in ("environment","arena"):
+    if category == "environment":
         return []
     payload=get_json("https://three.ws/api/objects/library?limit=1000", timeout=25)
     items=payload.get("objects",[]) if isinstance(payload,dict) else []
@@ -594,53 +587,6 @@ def search_rally_car_pack(query, category):
     return candidates
 
 
-def search_innerscene_arenas(query, category):
-    """Curated, directly downloadable CC0 arena environments for game-scene prototyping."""
-    if category!="arena":
-        return []
-    assets=[
-        {
-            "title":"Dodgem Arena with 6 Bumper Cars",
-            "slug":"dodgem-arena-with-6-bumper-cars-9b15edd0",
-            "url":"https://www.innerscene.com/api/library/dodgem-arena-with-6-bumper-cars-9b15edd0/download",
-            "tags":{"arena","bumper","cars","fairground","floor","barrier"},
-            "description":"A complete bumper-car arena with a floor, perimeter barriers, roof structure and six bumper cars.",
-            "score":0.72
-        },
-        {
-            "title":"Generic Indoor Arena",
-            "slug":"arena-2eda82fe",
-            "url":"https://www.innerscene.com/api/library/arena-2eda82fe/download",
-            "tags":{"arena","stadium","indoor","sports","venue"},
-            "description":"A large generic indoor arena building shell; the source does not include a finished playable track layout.",
-            "score":0.67
-        }
-    ]
-    requested=set(tokens(query))
-    results=[]
-    for item in assets:
-        identity={"title":item["title"],"tags":sorted(item["tags"]),"description":item["description"]}
-        score=score_asset(query,identity)
-        # A plain arena request may use a complete arena environment. More
-        # specific requests must match the source's actual features.
-        if requested <= {"battle","arena","arenas","game","3d","realistic"}:
-            score=max(score,item["score"])
-        elif item["slug"].startswith("dodgem") and requested & {"bumper","dodgem","fairground"}:
-            score=max(score,0.72)
-        if score<0.5 or is_restricted_asset(identity):
-            continue
-        results.append((score,{
-            "source":"Innerscene CC0 3D Parts Library",
-            "title":item["title"],
-            "assetPage":"https://www.innerscene.com/tools/library/3d-parts/"+item["slug"],
-            "downloadUrl":item["url"],
-            "license":"CC0 1.0 Universal",
-            "description":item["description"],
-            "sourceNote":"Original Innerscene model under its CC0 dedication."
-        }))
-    return results
-
-
 def search_3dbag_cityjson(query, category):
     """Use a real CityJSON building tile only for generic city-building requests."""
     if category != "environment":
@@ -720,7 +666,6 @@ def main():
         ("three.ws CC0 Object Library",lambda:search_three_ws(query,category)),
         ("NASA 3D Resources",lambda:search_nasa(query,category)),
         ("Rally Cars 89-pack",lambda:search_rally_car_pack(query,category)),
-        ("Innerscene Arena Library",lambda:search_innerscene_arenas(query,category)),
         ("3DBAG CityJSON",lambda:search_3dbag_cityjson(query,category))
     ]
     for name,fn in providers:
