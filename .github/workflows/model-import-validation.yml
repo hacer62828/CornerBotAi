@@ -1,0 +1,45 @@
+name: Validate public 3D model importer
+
+on:
+  push:
+    paths:
+      - "blender/**"
+      - ".github/workflows/model-import-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out Corner Bot
+        uses: actions/checkout@v4
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3
+
+      - name: Check Python syntax
+        run: |
+          python3 -m py_compile blender/search_models.py blender/render_scene.py
+
+      - name: Search and download a known public CC0 model
+        run: |
+          python3 blender/search_models.py --request "supply crate" --output /tmp/source.json --model /tmp/source.glb
+          python3 - <<'PY'
+          import json, pathlib
+          source=json.loads(pathlib.Path("/tmp/source.json").read_text())
+          assert source["source"] == "3DAssets.dev", source
+          assert source["license"].startswith("CC0"), source
+          assert pathlib.Path("/tmp/source.glb").read_bytes()[:4] == b"glTF"
+          print("Selected public model:", source["title"])
+          print("Source:", source["source"], "| licence:", source["license"])
+          PY
+
+      - name: Import original GLB into Blender
+        run: |
+          blender --background --python-expr "import bpy; bpy.ops.import_scene.gltf(filepath='/tmp/source.glb'); meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']; print('Imported mesh objects:', len(meshes)); assert meshes"
