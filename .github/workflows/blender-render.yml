@@ -50,7 +50,7 @@ jobs:
           p=json.load(open("/tmp/cornerbot-scene.json"))
           m=p.get("selectedSourceModel") or {}
           url=str(m.get("downloadUrl",""))
-          if not re.fullmatch(r"https://3d\\.shep\\.bot/v1/assets/[A-Za-z0-9._:%-]+/download\\?format=glb",url):
+          if not re.fullmatch(r"https://3d\.shep\.bot/v1/assets/[A-Za-z0-9._:%-]+/download\?format=glb",url):
               raise SystemExit("Selected model download URL failed validation.")
           manifest={k:m.get(k) for k in ("source","title","assetPage","license","author","description","matchScore")}
           manifest.update({"downloadUrl":url,"format":"glb","sourceProvider":"user-selected search result"})
