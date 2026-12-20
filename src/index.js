@@ -161,14 +161,14 @@ async function findCommonsReferences(prompt) {
   // Remove request verbs and paint colours before Commons search. Otherwise
   // a prompt such as "make a yellow Ford Mustang" searches for the rare phrase
   // "yellow Ford Mustang" and often returns no usable source image.
-  const query = prompt.replace(/\\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\\b/gi, " ")
-    .replace(/\\s+/g, " ").trim() || prompt;
+  const query = prompt.replace(/\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\b/gi, " ")
+    .replace(/\s+/g, " ").trim() || prompt;
   const searches = [query + " front view", query + " side view", query + " rear view", query + " interior", query, query + " car"];
   const found = [];
   const seen = new Set();
-  const junk = /\\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\\b/i;
+  const junk = /\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\b/i;
   const tokens = [...new Set(query.toLowerCase().match(/[a-z0-9]+/g) || [])]
-    .filter(token => !["car","vehicle","automobile","front","side","rear","view"].includes(token) && !/^\\d{2,4}$/.test(token));
+    .filter(token => !["car","vehicle","automobile","front","side","rear","view"].includes(token) && !/^\d{2,4}$/.test(token));
   for (const searchTerm of searches) {
     try {
       const url = new URL("https://commons.wikimedia.org/w/api.php");
@@ -184,7 +184,7 @@ async function findCommonsReferences(prompt) {
       const candidates = [];
       for (const page of pages) {
         const info = page.imageinfo?.[0];
-        if (!info?.thumburl || seen.has(page.title) || !String(info.mime || "").startsWith("image/")) continue;
+        if (!(info?.thumburl || info?.url) || seen.has(page.title) || !String(info.mime || "").startsWith("image/")) continue;
         if ((info.width || 0) < 600 || (info.height || 0) < 350) continue;
         const meta = info.extmetadata || {};
         const license = String(meta.LicenseShortName?.value || "").replace(/<[^>]*>/g, "").trim();
@@ -204,7 +204,7 @@ async function findCommonsReferences(prompt) {
         seen.add(page.title);
         found.push({
           title: page.title,
-          imageUrl: info.thumburl,
+          imageUrl: info.thumburl || info.url,
           pageUrl: info.descriptionurl,
           width: info.width,
           height: info.height,
