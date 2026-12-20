@@ -437,27 +437,36 @@ def search_three_ws(query, category):
         return []
     payload=get_json("https://three.ws/api/objects/library?limit=1000", timeout=25)
     items=payload.get("objects",[]) if isinstance(payload,dict) else []
+    print("three.ws object manifest entries:",len(items),"of",payload.get("total") if isinstance(payload,dict) else "unknown")
     candidates=[]
+    stats={"restricted":0,"license":0,"attribution":0,"match":0,"url":0}
     for item in items:
         if not isinstance(item,dict) or is_restricted_asset(item):
+            stats["restricted"]+=1
             continue
         license_name=str(item.get("license","")).strip()
         license_key=re.sub(r"[ _]+","-",license_name.lower())
         if license_key not in ("cc0","cc-by-4.0"):
+            stats["license"]+=1
             continue
         attribution=str(item.get("attribution","")).strip()
         if license_key=="cc-by-4.0" and not attribution:
+            stats["attribution"]+=1
             continue
         identity={"title":item.get("label",""),"name":item.get("name",""),
                   "categories":item.get("categories",[]),"tags":item.get("tags",[])}
         score=score_asset(query,identity)
         if score < 0.5:
+            stats["match"]+=1
             continue
         file_url=item.get("url")
         parsed=urllib.parse.urlsplit(str(file_url or ""))
-        if parsed.scheme!="https" or not parsed.hostname or not parsed.hostname.endswith("three.ws"):
-            continue
-        if not parsed.path.lower().endswith(".glb"):
+        host=(parsed.hostname or "").lower()
+        # The catalogue currently serves its published GLBs from its own
+        # three.ws domain or its documented public Cloudflare R2 CDN.
+        trusted_host=host.endswith("three.ws") or host.endswith(".r2.dev") or host.endswith(".r2.cloudflarestorage.com")
+        if parsed.scheme!="https" or not trusted_host or not parsed.path.lower().endswith(".glb"):
+            stats["url"]+=1
             continue
         candidates.append((score,{
             "source":"three.ws CC0 Object Library",
@@ -470,6 +479,7 @@ def search_three_ws(query, category):
             "description":"Public GLB object from the three.ws object library.",
             "format":"glb"
         }))
+    print("three.ws filter counts:",json.dumps(stats))
     return candidates
 
 
