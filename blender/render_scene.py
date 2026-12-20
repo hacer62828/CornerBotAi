@@ -1108,7 +1108,7 @@ def main():
     # work for a small prop but barely illuminate a full city or beach scene.
     bounds = []
     for obj in bpy.context.scene.objects:
-        if obj.type in {"MESH", "CURVE"}:
+        if obj.type in {"MESH", "CURVE"} and obj.name != "Studio ground":
             try:
                 bounds.extend(obj.matrix_world @ Vector(corner) for corner in obj.bound_box)
             except Exception:
