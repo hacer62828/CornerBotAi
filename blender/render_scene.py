@@ -18,8 +18,67 @@ def arguments():
     parser.add_argument("--blend-out", required=True)
     parser.add_argument("--preview-out", required=True)
     parser.add_argument("--glb-out", required=True)
-    parser.add_argument("--image-mesh", default=None, help="Optional single-image reconstructed GLB mesh")
+    parser.add_argument("--reference-images", default=None, help="JSON manifest of temporary in-Blender modeling guide photos")
     return parser.parse_args(values)
+
+
+def add_temporary_reference_images(manifest_path):
+    """Load downloaded photos into Blender as viewport-only modeling guides."""
+    if not manifest_path:
+        return None
+    manifest = Path(manifest_path)
+    if not manifest.is_file():
+        raise RuntimeError("Reference image manifest is missing")
+    entries = json.loads(manifest.read_text(encoding="utf-8"))
+    collection = bpy.data.collections.new("TEMPORARY MODELING PHOTOS")
+    bpy.context.scene.collection.children.link(collection)
+    loaded = 0
+    for index, entry in enumerate(entries[:8]):
+        image_path = Path(entry.get("path", ""))
+        if not image_path.is_file():
+            continue
+        image = bpy.data.images.load(str(image_path), check_existing=True)
+        title = str(entry.get("title", "Photo reference"))[:48]
+        label = title.lower()
+        # Place the images around the vehicle in the modeling viewport.
+        # They are not renderable and are deleted before the final project is saved.
+        if "interior" in label or "dashboard" in label or "cockpit" in label:
+            location, rotation = (0.0, 2.8, 2.0), (math.radians(90), 0.0, 0.0)
+        elif "rear" in label or "back" in label:
+            location, rotation = (-3.0, 0.0, 1.15), (0.0, math.radians(90), 0.0)
+        elif "side" in label or "profile" in label:
+            location, rotation = (0.0, -3.0, 1.15), (math.radians(90), 0.0, 0.0)
+        else:
+            location, rotation = (3.0, 0.0, 1.15), (0.0, math.radians(90), 0.0)
+        bpy.ops.object.empty_add(type="IMAGE", location=location, rotation=rotation)
+        guide = bpy.context.object
+        guide.name = "TEMP PHOTO GUIDE %02d · %s" % (index + 1, title)
+        guide.data = image
+        guide.empty_display_size = 2.4
+        guide.show_in_front = True
+        guide.hide_render = True
+        for owner in list(guide.users_collection):
+            owner.objects.unlink(guide)
+        collection.objects.link(guide)
+        loaded += 1
+    print("Loaded", loaded, "temporary photographs into Blender for geometry construction.")
+    return collection
+
+
+def remove_temporary_reference_images(collection):
+    """Remove guide empties and their images so the deliverable contains only the model."""
+    if collection is None:
+        return
+    images = []
+    for obj in list(collection.objects):
+        if obj.type == "EMPTY" and getattr(obj, "data", None) is not None:
+            images.append(obj.data)
+        bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.collections.remove(collection)
+    for image in images:
+        if image.users == 0:
+            bpy.data.images.remove(image)
+    print("Removed temporary photo guides; no reference images remain in the final scene.")
 
 
 def make_material(spec):
@@ -778,50 +837,6 @@ def build_city(request_text):
 
 
 
-def import_reconstructed_mesh(mesh_path):
-    """Import an image-to-3D mesh, normalize it, and return its dimensions."""
-    path = Path(mesh_path)
-    if not path.is_file() or path.stat().st_size < 1024:
-        raise RuntimeError("Image-to-3D output mesh is missing or empty")
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(path))
-    imported = [obj for obj in bpy.data.objects if obj not in before]
-    meshes = [obj for obj in imported if obj.type == "MESH" and len(obj.data.vertices)]
-    for obj in imported:
-        if obj not in meshes:
-            bpy.data.objects.remove(obj, do_unlink=True)
-    if not meshes:
-        raise RuntimeError("Image-to-3D output contained no mesh geometry")
-    bpy.context.view_layer.update()
-    points = [obj.matrix_world @ Vector(corner) for obj in meshes for corner in obj.bound_box]
-    mins = [min(point[axis] for point in points) for axis in range(3)]
-    maxs = [max(point[axis] for point in points) for axis in range(3)]
-    dimensions = [maxs[i] - mins[i] for i in range(3)]
-    longest = max(dimensions)
-    if not math.isfinite(longest) or longest < 1e-5:
-        raise RuntimeError("Image-to-3D mesh has invalid dimensions")
-    scale = 4.8 / longest
-    root = bpy.data.objects.new("Image-to-3D reconstructed mesh", None)
-    bpy.context.collection.objects.link(root)
-    for obj in meshes:
-        world_matrix = obj.matrix_world.copy()
-        obj.parent = root
-        obj.matrix_world = world_matrix
-        obj.name = "Reconstructed geometry · " + obj.name[:54]
-        for polygon in obj.data.polygons:
-            polygon.use_smooth = True
-    root.scale = (scale, scale, scale)
-    root.location = (-((mins[0] + maxs[0]) * .5) * scale,
-                     -((mins[1] + maxs[1]) * .5) * scale,
-                     -mins[2] * scale)
-    bpy.context.view_layer.update()
-    normalized = [value * scale for value in dimensions]
-    print("Imported image-to-3D mesh with", sum(len(obj.data.vertices) for obj in meshes),
-          "vertices; normalized dimensions:", normalized)
-    return {"root": root, "dimensions": normalized}
-
-
-
 def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
@@ -841,50 +856,53 @@ def main():
     vehicle = any(word in request_text for word in vehicle_words)
     is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
     is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
-    image_mesh_info = None
-    if args.image_mesh:
-        try:
-            image_mesh_info = import_reconstructed_mesh(args.image_mesh)
-        except Exception as error:
-            print("Image-to-3D mesh import failed; using the vision-guided Blender geometry fallback:", str(error))
-    if image_mesh_info is None:
-        # Legacy photo-board jobs are routed to real geometry, never picture cards.
-        if city:
-            build_city(request_text)
-        elif vehicle:
-            body_color = [0.82, 0.035, 0.018, 1.0]
-            if "yellow" in request_text or "gold" in request_text:
-                body_color = [1.0, 0.62, 0.015, 1.0]
-            elif "blue" in request_text:
-                body_color = [0.025, 0.12, 0.72, 1.0]
-            elif "black" in request_text:
-                body_color = [0.018, 0.022, 0.028, 1.0]
-            elif "white" in request_text:
-                body_color = [0.88, 0.9, 0.92, 1.0]
-            elif "green" in request_text:
-                body_color = [0.025, 0.34, 0.07, 1.0]
-            elif "red" in request_text:
-                body_color = [0.72, 0.018, 0.012, 1.0]
-            requested_color = any(word in request_text for word in ("yellow", "gold", "blue", "black", "white", "green", "red"))
-            if not requested_color:
-                for spec in plan.get("objects", []):
-                    color = spec.get("material", {}).get("color")
-                    if color and len(color) >= 3:
-                        body_color = color
-                        break
-            if is_2018_s550:
-                if "yellow" not in request_text and "gold" not in request_text:
-                    body_color = [1.0, 0.72, 0.025, 1.0]
-                build_2018_mustang_s550(body_color, request_text)
-            else:
-                build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
-        else:
+
+    # Import the real downloaded photographs into Blender before constructing
+    # the mesh. The visual planner has already converted their shapes/details
+    # into the vehicle_profile and scene plan; Blender's modeling script uses
+    # that data to build editable geometry, not image planes.
+    reference_collection = add_temporary_reference_images(args.reference_images)
+
+    if city:
+        build_city(request_text)
+    elif vehicle:
+        body_color = [0.82, 0.035, 0.018, 1.0]
+        if "yellow" in request_text or "gold" in request_text:
+            body_color = [1.0, 0.62, 0.015, 1.0]
+        elif "blue" in request_text:
+            body_color = [0.025, 0.12, 0.72, 1.0]
+        elif "black" in request_text:
+            body_color = [0.018, 0.022, 0.028, 1.0]
+        elif "white" in request_text:
+            body_color = [0.88, 0.9, 0.92, 1.0]
+        elif "green" in request_text:
+            body_color = [0.025, 0.34, 0.07, 1.0]
+        elif "red" in request_text:
+            body_color = [0.72, 0.018, 0.012, 1.0]
+        requested_color = any(word in request_text for word in ("yellow", "gold", "blue", "black", "white", "green", "red"))
+        if not requested_color:
             for spec in plan.get("objects", []):
-                add_object(spec)
+                color = spec.get("material", {}).get("color")
+                if color and len(color) >= 3:
+                    body_color = color
+                    break
+        if is_2018_s550:
+            if "yellow" not in request_text and "gold" not in request_text:
+                body_color = [1.0, 0.72, 0.025, 1.0]
+            build_2018_mustang_s550(body_color, request_text)
+        else:
+            build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
+    else:
+        for spec in plan.get("objects", []):
+            add_object(spec)
+
+    # Reference photos are temporary viewport guides only. Delete them before
+    # camera setup, render, save and GLB export so the project contains geometry.
+    remove_temporary_reference_images(reference_collection)
 
     floor = None
     if plan.get("ground", True):
-        bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if (vehicle or image_mesh_info) else -0.62))
+        bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if vehicle else -0.62))
         floor = bpy.context.object
         floor.name = "Studio ground"
         floor_material = bpy.data.materials.new(name="Studio ground material")
@@ -897,11 +915,7 @@ def main():
         floor.data.materials.append(floor_material)
 
     camera_spec = plan.get("camera", {})
-    if image_mesh_info:
-        dims = image_mesh_info["dimensions"]
-        camera_target = [0, 0, max(.05, dims[2] * .50)]
-        camera_location = [6.8, -8.8, max(2.5, dims[2] * 1.15)]
-    elif city:
+    if city:
         camera_location = [58,-72,58]
         camera_target = [0,0,10]
     elif is_ssc_aero:
@@ -917,7 +931,7 @@ def main():
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
     camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.lens = 54 if (image_mesh_info or is_2018_s550 or is_ssc_aero) else 48
+    camera.data.lens = 54 if (is_2018_s550 or is_ssc_aero) else 48
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
