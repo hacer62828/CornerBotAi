@@ -133,25 +133,32 @@ function validateScene(plan, allowEmptyObjects = false) {
   }
   const profile = plan.vehicle_profile;
   if (profile && typeof profile === "object") {
+    // Vehicle station profiles describe tapered body surfaces. Low supercars
+    // legitimately have body tops below 1 metre and pointed cabin endpoints
+    // whose vertical thickness is much smaller than 20 cm.
     const validStations = (stations, widthMin, widthMax, bottomMin, topMax) =>
       Array.isArray(stations) && stations.length >= 6 && stations.length <= 20 &&
-      stations.every((station, i) => Array.isArray(station) && station.length === 4 &&
+      stations.every(station => Array.isArray(station) && station.length === 4 &&
         station.every(n => typeof n === "number" && Number.isFinite(n)) &&
-        station[0] >= -4 && station[0] <= 4 &&
+        station[0] >= -4.5 && station[0] <= 4.5 &&
         station[1] >= widthMin && station[1] <= widthMax &&
         station[2] >= bottomMin && station[2] <= topMax &&
-        station[3] > station[2] + 0.2 && station[3] <= topMax + 1) &&
+        station[3] > station[2] + 0.04 && station[3] <= topMax + 1) &&
       stations.every((station, i) => i === 0 || station[0] > stations[i - 1][0]);
-    const bodyOK = validStations(profile.body_stations, 0.35, 1.5, 0.15, 2.2) && profile.body_stations.every(station => station[3] >= 1.0 && station[3] <= 2.2);
-    const cabinOK = validStations(profile.cabin_stations, 0.25, 1.1, 0.8, 2.5) && profile.cabin_stations.every(station => station[3] >= 1.4 && station[3] <= 3.2);
+    const bodyOK = validStations(profile.body_stations, 0.25, 1.8, 0.05, 2.4) &&
+      profile.body_stations[profile.body_stations.length - 1][0] - profile.body_stations[0][0] >= 2.5 &&
+      profile.body_stations.every(station => station[3] >= 0.55 && station[3] <= 2.6);
+    const cabinOK = validStations(profile.cabin_stations, 0.18, 1.3, 0.45, 2.8) &&
+      profile.cabin_stations[profile.cabin_stations.length - 1][0] - profile.cabin_stations[0][0] >= 0.5 &&
+      profile.cabin_stations.some(station => station[3] >= 1.05);
     const wheels = profile.wheel_x_positions;
     const wheelsOK = Array.isArray(wheels) && wheels.length === 2 &&
-      wheels.every(n => typeof n === "number" && Number.isFinite(n) && n >= -3 && n <= 3) && wheels[0] < wheels[1];
+      wheels.every(n => typeof n === "number" && Number.isFinite(n) && n >= -3.5 && n <= 3.5) && wheels[0] < wheels[1];
     if (!bodyOK || !cabinOK || !wheelsOK) {
       delete plan.vehicle_profile;
     } else {
-      profile.wheel_radius = typeof profile.wheel_radius === "number" && profile.wheel_radius >= 0.28 && profile.wheel_radius <= 0.58 ? profile.wheel_radius : 0.405;
-      profile.wheel_width = typeof profile.wheel_width === "number" && profile.wheel_width >= 0.08 && profile.wheel_width <= 0.28 ? profile.wheel_width : 0.155;
+      profile.wheel_radius = typeof profile.wheel_radius === "number" && profile.wheel_radius >= 0.25 && profile.wheel_radius <= 0.7 ? profile.wheel_radius : 0.405;
+      profile.wheel_width = typeof profile.wheel_width === "number" && profile.wheel_width >= 0.06 && profile.wheel_width <= 0.35 ? profile.wheel_width : 0.155;
     }
   }
   return plan;
