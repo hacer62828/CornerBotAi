@@ -168,6 +168,8 @@ def search_mint(query):
     candidates=[]
     for item in catalog if isinstance(catalog,list) else []:
         if not isinstance(item,dict): continue
+        item_category=str(item.get("category","")).lower()
+        if any(term in item_category for term in ("weapon","firearm","knife","self-defense")): continue
         score=score_asset(query,item)
         if score < 0.5: continue
         url=item.get("glbUrl")
@@ -222,6 +224,8 @@ def search_open_source_registry(query, category):
         for item in assets:
             if not isinstance(item,dict) or not item.get("is_public") or item.get("is_draft"): continue
             if str(item.get("format","")).lower()!="glb": continue
+            item_text=(str(item.get("name",""))+" "+str(item.get("description",""))).lower()
+            if any(term in item_text for term in ("weapon","firearm","knife","self-defense")): continue
             file_url=item.get("model_file_url")
             if not isinstance(file_url,str) or not file_url.startswith("https://raw.githubusercontent.com/"): continue
             if str(project.get("license","")).strip().lower() not in ("cc0","cc0 1.0","cc0-1.0","cc0 1.0 universal"): continue
@@ -231,7 +235,7 @@ def search_open_source_registry(query, category):
             candidates.append((score,{"source":"Open Source 3D Asset Registry","title":item.get("name") or item.get("id"),
                 "assetPage":project.get("github_url") or "https://github.com/ToxSam/open-source-3D-assets",
                 "downloadUrl":file_url,"license":"CC0 (collection-level licence verified)",
-                "description":item.get("description",""),"collection":project.get("name)}))
+                "description":item.get("description",""),"collection":project.get("name")}))
     return candidates
 
 def search_smithsonian(query):
