@@ -188,11 +188,11 @@ def build_curved_car(color, profile=None, request_text=""):
     is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
     ssc_body = [(-2.42,.78,.34,.82),(-2.25,.91,.30,.91),(-1.92,.98,.29,.98),(-1.52,1.00,.29,1.02),(-1.08,.98,.30,1.00),(-.62,.94,.31,.96),(-.12,.91,.32,.94),(.42,.91,.32,.96),(.92,.94,.31,1.00),(1.38,.92,.30,.99),(1.82,.82,.32,.91),(2.18,.68,.36,.78),(2.38,.52,.40,.68)]
     ssc_cabin = [(-1.32,.68,.82,.91),(-1.12,.70,.83,1.12),(-.82,.67,.84,1.38),(-.48,.63,.85,1.49),(-.12,.61,.85,1.51),(.24,.62,.85,1.46),(.57,.66,.84,1.28),(.78,.68,.83,1.02)]
-    body_stations = ssc_body if is_ssc_aero else (profile.get("body_stations") or default_body)
-    cabin_stations = ssc_cabin if is_ssc_aero else (profile.get("cabin_stations") or default_cabin)
-    wheel_x_positions = [-1.42, 1.42] if is_ssc_aero else (profile.get("wheel_x_positions") or [-1.43, 1.43])
-    wheel_radius = float(.37 if is_ssc_aero else profile.get("wheel_radius", 0.405))
-    wheel_width = float(.22 if is_ssc_aero else profile.get("wheel_width", 0.155))
+    body_stations = profile.get("body_stations") or (ssc_body if is_ssc_aero else default_body)
+    cabin_stations = profile.get("cabin_stations") or (ssc_cabin if is_ssc_aero else default_cabin)
+    wheel_x_positions = profile.get("wheel_x_positions") or ([-1.42, 1.42] if is_ssc_aero else [-1.43, 1.43])
+    wheel_radius = float(profile.get("wheel_radius", .37 if is_ssc_aero else 0.405))
+    wheel_width = float(profile.get("wheel_width", .22 if is_ssc_aero else 0.155))
     primary=color[:3]
     secondary=(.025,.035,.05)
     import re
@@ -887,9 +887,9 @@ def main():
                 if "yellow" not in request_text and "gold" not in request_text:
                     body_color = [1.0, 0.72, 0.025, 1.0]
                 build_2018_mustang_s550(body_color, request_text)
-            elif is_ssc_aero:
-                build_ssc_ultimate_aero(body_color, request_text)
             else:
+                # Use the vision-derived vehicle profile for every car, including
+                # the SSC Aero; the dedicated shape remains a fallback only.
                 build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
         else:
             for spec in plan["objects"]:
