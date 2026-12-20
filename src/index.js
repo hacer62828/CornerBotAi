@@ -298,6 +298,11 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       console.warn("Could not load a reference image:", error);
     }
   }
+  const referenceImageCount = content.filter(part => part.type === "image_url").length;
+  console.log("Reference images loaded for visual planning:", referenceImageCount);
+  if (isVehicleRequest && referenceImageCount === 0) {
+    throw new Error("No usable vehicle reference images could be loaded for visual planning.");
+  }
   const result = await env.AI.run(REFERENCE_VISION_MODEL, {
     messages: [
       { role: "system", content: SCENE_PROMPT + " Reference images are supplied in the user message. Use them to infer geometry and distinctive design features. For vehicles include a vehicle_profile object with body_stations, cabin_stations, wheel_x_positions, wheel_radius, and wheel_width. Do not return code. Return valid JSON only." },
