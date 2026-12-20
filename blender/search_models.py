@@ -56,6 +56,24 @@ def category_for(query):
     for category, terms in CATEGORY_TERMS.items():
         if category not in ("general","environment") and q.intersection(terms): return category
     return "general"
+
+def is_environment_asset(item, query):
+    """Reject object-only matches when the request is for a complete place/scene."""
+    if category_for(query) != "environment":
+        return True
+    identity = {}
+    if isinstance(item, dict):
+        for key in ("title","name","tags","categories","category","categoryName","metadata"):
+            if key in item:
+                identity[key] = item[key]
+    found=set(tokens(searchable_text(identity)))
+    requested=set(tokens(query))
+    scene_terms={"city","cities","beach","beaches","environment","scene","landscape","urban","coast","coastal","coastline","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park"}
+    vehicle_terms=set(CATEGORY_TERMS["vehicle"])
+    if found & vehicle_terms and not requested & vehicle_terms:
+        return False
+    return bool(found & scene_terms)
+
 def download(url, dest):
     if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
     req=urllib.request.Request(url,headers={"User-Agent":UA})
@@ -133,7 +151,7 @@ def search_3dassets(query, category):
         if isinstance(detail,dict) and isinstance(detail.get("data"),dict):
             detail=detail["data"]
         merged={**item,**(detail if isinstance(detail,dict) else {})}
-        if is_restricted_asset(merged): continue
+        if is_restricted_asset(merged) or not is_environment_asset(merged,query): continue
         license_info=merged.get("license",{})
         license_text=json.dumps(license_info).lower()
         # 3DAssets.dev documents every published asset as CC0 1.0. Keep this
@@ -156,7 +174,7 @@ def search_polyhaven(query):
     for slug,meta in items:
         if not isinstance(meta,dict): continue
         merged={"slug":slug,**meta}
-        if is_restricted_asset(merged): continue
+        if is_restricted_asset(merged) or not is_environment_asset(merged,query): continue
         score=score_asset(query,merged)
         if score<0.5: continue
         try:
@@ -185,7 +203,7 @@ def search_mint(query):
     requested=set(tokens(query))
     specific=requested-generic_vehicle_terms
     for item in catalog if isinstance(catalog,list) else []:
-        if not isinstance(item,dict) or is_restricted_asset(item): continue
+        if not isinstance(item,dict) or is_restricted_asset(item) or not is_environment_asset(item,query): continue
         score=score_asset(query,item)
         # For a generic vehicle request, use the catalogue's explicit "cars"
         # category. Do not apply this fallback to named makes/models.
@@ -249,7 +267,7 @@ def search_3d_asset_server(query, category):
         identity_tokens=set(tokens(searchable_text(identity)))
         requested=set(core_tokens)
         matched=requested & identity_tokens
-        if not matched:
+        if not matched or not is_environment_asset(identity,query):
             continue
         coverage=len(matched)/max(1,len(requested))
         remote_score=float(item.get("score") or 0)
@@ -350,7 +368,7 @@ def search_open_source_registry(query, category):
             if not isinstance(file_url,str) or not file_url.startswith("https://raw.githubusercontent.com/"): continue
             if str(project.get("license","")).strip().lower() not in ("cc0","cc0 1.0","cc0-1.0","cc0 1.0 universal"): continue
             searchable={**item,"project":project.get("name"),"project_description":project.get("description")}
-            if is_restricted_asset(searchable): continue
+            if is_restricted_asset(searchable) or not is_environment_asset(searchable,query): continue
             score=score_asset(query,searchable)
             if score < 0.5: continue
             candidates.append((score,{"source":"Open Source 3D Asset Registry","title":item.get("name") or item.get("id"),
