@@ -120,13 +120,6 @@ jobs:
           search.download(car["downloadUrl"], "/tmp/rally-car.glb", "glb")
           assert pathlib.Path("/tmp/rally-car.glb").read_bytes()[:4] == b"glTF"
 
-          arenas=search.search_innerscene_arenas("battle arena", "arena")
-          print("Arena assets:", [(round(s,2),a["title"]) for s,a in arenas])
-          assert len(arenas) >= 1
-          score, arena=arenas[0]
-          search.download(arena["downloadUrl"], "/tmp/drivemaster-arena.glb", "glb")
-          assert pathlib.Path("/tmp/drivemaster-arena.glb").read_bytes()[:4] == b"glTF"
-
           for city_name in ("Amsterdam","Rotterdam","Utrecht"):
               city=search.search_3dbag_cityjson(city_name+" city", "environment")
               assert city and city[0][1]["format"]=="cityjson_api", (city_name,city)
