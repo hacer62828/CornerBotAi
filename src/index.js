@@ -662,12 +662,35 @@ async function internalResult(request, env, jobId) {
   if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
   const job = await readJob(env, jobId);
   if (!job) return json({ error: { message: "Job not found" } }, 404);
+  const uploadType = request.headers.get("content-type") || "";
+  if (uploadType.includes("application/octet-stream")) {
+    const asset = request.headers.get("x-cornerbot-asset") || "";
+    const limits = { preview: MAX_PNG_BYTES, blend: MAX_BLEND_BYTES, glb: MAX_GLTF_BYTES };
+    if (!Object.prototype.hasOwnProperty.call(limits, asset)) return json({ error: { message: "Unknown Blender asset upload" } }, 400);
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (!bytes.length || bytes.length > limits[asset]) return json({ error: { message: "Blender " + asset + " file exceeds its upload limit" } }, 413);
+    if (asset === "preview" && !(bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)) return json({ error: { message: "Preview upload is not a PNG" } }, 400);
+    if (asset === "glb" && String.fromCharCode(...bytes.slice(0, 4)) !== "glTF") return json({ error: { message: "3D preview upload is not a valid GLB" } }, 400);
+    await env.BLENDER_KV.put("uploads/" + jobId + "/" + asset, bytes);
+    return json({ ok: true, asset, bytes: bytes.length });
+  }
   let body;
   try { body = await request.json(); } catch { return json({ error: { message: "Invalid result JSON" } }, 400); }
   try {
-    const png = decodeB64(body.previewPngBase64, MAX_PNG_BYTES);
-    const blend = decodeB64(body.blendFileBase64, MAX_BLEND_BYTES);
-    const gltf = decodeB64(body.glbFileBase64, MAX_GLTF_BYTES);
+    let png, blend, gltf;
+    if (body.uploadedAssets === true) {
+      const [p, b, g] = await Promise.all([
+        env.BLENDER_KV.get("uploads/" + jobId + "/preview", "arrayBuffer"),
+        env.BLENDER_KV.get("uploads/" + jobId + "/blend", "arrayBuffer"),
+        env.BLENDER_KV.get("uploads/" + jobId + "/glb", "arrayBuffer")
+      ]);
+      if (!p || !b || !g) throw new Error("One or more uploaded Blender result files are missing");
+      png = new Uint8Array(p); blend = new Uint8Array(b); gltf = new Uint8Array(g);
+    } else {
+      png = decodeB64(body.previewPngBase64, MAX_PNG_BYTES);
+      blend = decodeB64(body.blendFileBase64, MAX_BLEND_BYTES);
+      gltf = decodeB64(body.glbFileBase64, MAX_GLTF_BYTES);
+    }
     const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
     if (!pngSignature.every((n, i) => png[i] === n)) throw new Error("Preview is not a PNG");
     if (blend.length < 16) throw new Error("Blender project file is empty or incomplete");
