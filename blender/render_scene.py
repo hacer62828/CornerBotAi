@@ -51,6 +51,8 @@ def arguments():
     parser.add_argument("--preview-out", required=True)
     parser.add_argument("--glb-out", required=True)
     parser.add_argument("--reference-images", default=None, help="JSON manifest of temporary in-Blender modeling guide photos")
+    parser.add_argument("--model-file", default=None, help="Downloaded original public GLB model")
+    parser.add_argument("--model-manifest", default=None, help="Source and licence metadata for imported model")
     return parser.parse_args(values)
 
 
@@ -1003,20 +1005,31 @@ def main():
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
 
-    # Every category follows one reference-derived geometry pipeline.
-    # No hardcoded car or city blockout builder is selected.
-    reference_collection = add_reference_images(args.reference_images)
-    if reference_collection is None or len(reference_collection.objects) == 0:
-        raise RuntimeError("The Blender job has no real reference photos available.")
-    planned_objects = plan.get("objects", [])
-    if not isinstance(planned_objects, list) or not planned_objects:
-        raise RuntimeError("The scene plan contains no editable geometry components.")
-    for spec in planned_objects:
-        add_object(spec, plan.get("palette"))
+    # Prefer importing the original licensed model file. Do not silently replace
+    # a failed source search with AI-invented geometry.
+    reference_collection = None
+    if args.model_file and Path(args.model_file).is_file():
+        source = json.loads(Path(args.model_manifest).read_text(encoding="utf-8")) if args.model_manifest else {}
+        bpy.ops.import_scene.gltf(filepath=args.model_file)
+        imported = list(bpy.context.selected_objects)
+        if not imported:
+            imported = [obj for obj in bpy.context.scene.objects if obj.type in {"MESH","CURVE","EMPTY"}]
+        if not any(obj.type == "MESH" for obj in imported):
+            raise RuntimeError("The downloaded source model imported without editable mesh geometry.")
+        scene = bpy.context.scene
+        scene["CornerBot source"] = str(source.get("source","Unknown"))
+        scene["Source asset"] = str(source.get("title","Downloaded 3D model"))
+        scene["Source page"] = str(source.get("assetPage",""))
+        scene["Asset licence"] = str(source.get("license","Not supplied"))
+        scene["Model match score"] = float(source.get("matchScore",0))
+        for obj in imported:
+            obj["CornerBot source asset"] = str(source.get("title","Downloaded 3D model"))
+        print("Imported original model:", source.get("title"), "from", source.get("source"))
+        print("Licence:", source.get("license"), "| match score:", source.get("matchScore"))
+    else:
+        raise RuntimeError("No verified public source model was downloaded. Refusing to generate a substitute.")
 
-    # Reference photos are temporary viewport guides only. Delete them before
-    # camera setup, render, save and GLB export so the project contains geometry.
-    # Keep reference images in the editable .blend. They are viewport-only and excluded from GLB.
+    # Imported source geometry and its existing materials/textures are preserved.
 
     floor = None
     if plan.get("ground", True):
