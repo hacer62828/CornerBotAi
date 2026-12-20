@@ -574,6 +574,40 @@ async function dispatchBlenderRender(env, jobId) {
   const dispatch=await fetch("https://api.github.com/repos/"+BLENDER_REPO+"/actions/workflows/"+BLENDER_WORKFLOW+"/dispatches",{method:"POST",headers:{"authorization":"Bearer "+env.GITHUB_TOKEN,"accept":"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"CornerBot-Blender-Runner"},body:JSON.stringify({ref:"main",inputs:{job_id:jobId}})});
   if(!dispatch.ok){let detail="";try{const payload=await dispatch.json();detail=typeof payload.message==="string"?payload.message:JSON.stringify(payload);}catch{detail=(await dispatch.text()).slice(0,500);}throw new Error("GitHub Actions rejected workflow dispatch (HTTP "+dispatch.status+"): "+detail.slice(0,350));}
 }
+async function searchPublicModels(request) {
+  let body; try { body = await request.json(); } catch { return json({error:{message:"Invalid search request"}},400); }
+  const query = typeof body.query === "string" ? body.query.trim().slice(0,160) : "";
+  if (!query) return json({error:{message:"Enter a model to search for."}},400);
+  try {
+    const response = await fetch("https://3d.shep.bot/v1/search?" + new URLSearchParams({q:query,type:"model",free:"true",downloadable:"true",limit:"24"}), {headers:{"accept":"application/json","user-agent":"CornerBotAI/1.0"}});
+    if (!response.ok) throw new Error("Public model catalogue returned HTTP "+response.status);
+    const payload = await response.json();
+    const results = [];
+    for (const item of (Array.isArray(payload.results)?payload.results:[]).slice(0,24)) {
+      if (!item || item.type !== "model" || item.downloadable !== true || item.price?.free !== true) continue;
+      const license = item.license || {};
+      const licenseName = String(license.name || "").trim();
+      const licenseKey = licenseName.toLowerCase().replace(/[\s_]+/g,"-");
+      if (!(licenseKey.startsWith("cc0") || licenseKey.includes("cc-by") || licenseKey.includes("creativecommonsattribution"))) continue;
+      if (license.commercialUse === false || (licenseKey.includes("cc-by") && license.commercialUse !== true)) continue;
+      const id = String(item.id || "");
+      if (!id || id.length > 180) continue;
+      try {
+        const detailResponse = await fetch("https://3d.shep.bot/v1/assets/"+encodeURIComponent(id), {headers:{"accept":"application/json","user-agent":"CornerBotAI/1.0"}});
+        if (!detailResponse.ok) continue;
+        const detail = await detailResponse.json();
+        const files = Array.isArray(detail.files)?detail.files:[];
+        if (!files.some(file => file && String(file.format).toLowerCase()==="glb" && !file.requiresAuth)) continue;
+        const downloadUrl = "https://3d.shep.bot/v1/assets/"+encodeURIComponent(id)+"/download?format=glb";
+        results.push({id,title:String(detail.title||item.title||id).slice(0,180),source:"3D Asset Server / "+String(detail.provider||item.provider||"Public library").slice(0,100),license:licenseName+(license.attributionRequired?" (attribution required)":""),author:String(detail.author||item.author||"").slice(0,120),description:String(detail.description||item.description||"").slice(0,500),assetPage:String(detail.url||item.url||"https://3d.shep.bot/search"),downloadUrl,previewUrl:downloadUrl,matchScore:Number(item.score||0)});
+      } catch (e) { console.warn("Skipping model search result",id,String(e)); }
+      if (results.length>=12) break;
+    }
+    return json({query,results});
+  } catch (error) {
+    return json({error:{message:"Model search failed: "+String(error.message||error).slice(0,240)}},502);
+  }
+}
 async function createBlenderJob(request, env, executionCtx) {
   if (!env.BLENDER_KV || !env.GITHUB_TOKEN || !env.BLENDER_PLANNING_WORKFLOW) return json({error:{message:"Blender cloud runner or background workflow is not configured"}},503);
   let body;try{body=await request.json();}catch{return json({error:{message:"Request body must be valid JSON"}},400);}
@@ -582,7 +616,9 @@ async function createBlenderJob(request, env, executionCtx) {
   const projectId=body.projectId?body.projectId:crypto.randomUUID();
   if(!validProjectId(projectId))return json({error:{message:"Invalid projectId"}},400);
   const jobId=crypto.randomUUID(),palette=normalizePalette(body.colors);
-  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,palette,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  const selectedModel=body.sourceModel&&typeof body.sourceModel==="object"?body.sourceModel:null;
+  if(selectedModel&&(!/^https:\/\/3d\.shep\.bot\/v1\/assets\/[A-Za-z0-9._:%-]+\/download\?format=glb$/.test(String(selectedModel.downloadUrl||""))||!String(selectedModel.title||"").trim()))return json({error:{message:"Selected model source is invalid. Search and select a result again."}},400);
+  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,palette,sourceModel:selectedModel,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   await writeJob(env,job);
   try {
     await env.BLENDER_PLANNING_WORKFLOW.create({id:jobId,params:{jobId}});
@@ -703,6 +739,7 @@ export class BlenderPlanningWorkflow extends WorkflowEntrypoint {
 
 export default {async fetch(request,env,ctx){const url=new URL(request.url);if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders});if(request.method==="GET"&&(url.pathname==="/"||url.pathname==="/playground"))return playground();if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Corner Bot AI API"});
 if(request.method==="GET"&&url.pathname==="/modeling")return modelPage();
+if(request.method==="POST"&&url.pathname==="/v1/3d/search")return searchPublicModels(request);
 if(request.method==="POST"&&url.pathname==="/v1/3d/jobs")return createBlenderJob(request,env,ctx);
 const jobRoute=url.pathname.match(/^\/v1\/3d\/jobs\/([^/]+)$/);
 if(request.method==="GET"&&jobRoute)return publicJob(request,env,jobRoute[1]);
