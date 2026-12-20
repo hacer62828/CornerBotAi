@@ -565,7 +565,8 @@ async function buildAndSaveBlenderPlan(env, job, prompt, existing, palette) {
     ground: true,
     camera: { location: [7,-9,7], target: [0,0,0] },
     palette,
-    sourceSearchRequired: true,
+    sourceSearchRequired: !job.sourceModel,
+    selectedSourceModel: job.sourceModel || null,
     model_reference_images: [],
     referenceImageCount: 0
   };
