@@ -21,9 +21,9 @@ const MAX_BLEND_BYTES = 24 * 1024 * 1024;
 const MAX_PNG_BYTES = 8 * 1024 * 1024;
 const MAX_GLTF_BYTES = 24 * 1024 * 1024;
 const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
-const SCENE_PROMPT = "You are a senior general-purpose Blender modeling system. Model ANY requested object or environment: vehicles, buildings, furniture, electronics, machines, tools, appliances, plants, animals, characters, products and architecture. Return ONLY one valid JSON object, no markdown. Required fields: title, description, objects, camera:{location:[x,y,z],target:[x,y,z]}, background_color:[r,g,b,a], ground:boolean. Create one coherent finished asset with a recognizable silhouette, correct proportions, layered primary forms, secondary structures, joints, seams, openings, handles, controls, fasteners, trim and fine details. Create 18-48 purposeful connected components when appropriate, using fewer only for genuinely simple objects. The objects array supports cube, cylinder, sphere, cone, torus, plane, text, mesh and curve. For mesh components provide vertices:[[x,y,z],...] and faces:[[index,...],...]. For curve components provide points:[[x,y,z],...] and optional bevel_depth. Use custom mesh geometry for distinctive silhouettes and curved housings rather than approximating everything with cubes. Components must be correctly scaled and attached, with no accidental floating parts. Give each component physically plausible materials and colors. Use reference images to infer shape, construction and details, but never include reference photos in the final model. For vehicles, additionally identify the exact make, model, year and body style and include vehicle_profile:{body_stations:[[x,half_width,bottom_z,top_z],...],cabin_stations:[[x,half_width,bottom_z,top_z],...],wheel_x_positions:[rear_axle_x,front_axle_x],wheel_radius:number,wheel_width:number}. Provide 8-16 body stations and 6-16 cabin stations in metres, ordered rear-to-front, with strictly increasing x values. The fourth value is absolute top Z, not thickness. Match the exact requested vehicle silhouette, windows, cabin, lights and wheelbase. For cities create coherent streets, sidewalks, varied buildings, windows, roof details and street furniture. Frame the complete asset with a camera that shows its important features. Never substitute a blockout for a finished model.";
+const SCENE_PROMPT = "You are a senior general-purpose Blender modeling system. Model ANY requested object or environment: vehicles, buildings, furniture, electronics, machines, tools, appliances, plants, animals, characters, products and architecture. Return ONLY one valid JSON object, no markdown. Required fields: title, description, objects, camera:{location:[x,y,z],target:[x,y,z]}, background_color:[r,g,b,a], ground:boolean. Create one coherent finished asset with a recognizable silhouette, correct proportions, layered primary forms, secondary structures, joints, seams, openings, handles, controls, fasteners, trim and fine details. Create 18-48 purposeful connected components when appropriate, using fewer only for genuinely simple objects. The objects array supports cube, cylinder, sphere, cone, torus, plane, text, mesh and curve. For mesh components provide vertices:[[x,y,z],...] and faces:[[index,...],...]. For curve components provide points:[[x,y,z],...] and optional bevel_depth. Use custom mesh geometry for distinctive silhouettes and curved housings rather than approximating everything with cubes. Components must be correctly scaled and attached, with no accidental floating parts. Give each component physically plausible materials and colors. Every object material must include role set to primary, secondary, or tertiary according to its visual importance. Use primary for the main shell, secondary for large contrasting components, and tertiary for small optional accents. Use reference images to infer shape, construction and details, but never include reference photos in the final model. For vehicles, additionally identify the exact make, model, year and body style and include vehicle_profile:{body_stations:[[x,half_width,bottom_z,top_z],...],cabin_stations:[[x,half_width,bottom_z,top_z],...],wheel_x_positions:[rear_axle_x,front_axle_x],wheel_radius:number,wheel_width:number}. Provide 8-16 body stations and 6-16 cabin stations in metres, ordered rear-to-front, with strictly increasing x values. The fourth value is absolute top Z, not thickness. Match the exact requested vehicle silhouette, windows, cabin, lights and wheelbase. For cities create coherent streets, sidewalks, varied buildings, windows, roof details and street furniture. Frame the complete asset with a camera that shows its important features. Never substitute a blockout for a finished model.";
 function modelPage() {
-  return new Response("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#090909\"><title>Corner Bot · 3D Studio</title>\n<style>\n*{box-sizing:border-box}body{margin:0;background:#090909;color:#eee;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}header{padding:18px 20px;border-bottom:1px solid #252525;display:flex;align-items:center;gap:12px}.logo{width:34px;height:34px;border-radius:11px;background:#1d1d1d;display:grid;place-items:center;color:#8ee36d;font-weight:800}h1{font-size:17px;margin:0}small,.hint{color:#888}main{width:min(820px,100%);margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}.panel{border:1px solid #292929;border-radius:14px;padding:16px;background:#111}label{display:block;color:#bbb;font-size:13px;margin:10px 0 6px}input,textarea,button{font:inherit}input,textarea{width:100%;background:#090909;color:#eee;border:1px solid #333;border-radius:9px;padding:11px}textarea{min-height:110px;resize:vertical}button{border:0;border-radius:11px;background:#a5e58b;color:#101510;padding:12px 18px;font-weight:700;cursor:pointer;margin-top:12px}button:disabled{opacity:.5;cursor:wait}#status{min-height:20px;color:#aaa;font-size:13px}#modelViewer{width:100%;height:min(62vh,520px);min-height:300px;display:block;background:#090d12;border:1px solid #292929;border-radius:12px;--poster-color:#090d12}#viewerStatus{font-size:12px;color:#999;margin:8px 2px}#loadProject{background:#242824;color:#e5eee1;margin-left:8px}#preview{width:100%;border-radius:12px;border:1px solid #292929;display:none;background:#050505}a{color:#a5e58b}#download{display:none}.hint{font-size:12px;line-height:1.5}\n</style></head><body>\n<header><div class=\"logo\">C</div><div><h1>Corner Bot · 3D Studio</h1><small>Cloud Blender renderer</small></div></header>\n<main><section class=\"panel\"><div class=\"hint\">Describe an object. Corner Bot will use real photos to reconstruct a 3D mesh, import it into Blender, and return the editable project.</div>\n<label for=\"prompt\">What should I model?</label><textarea id=\"prompt\" maxlength=\"1600\" placeholder=\"For example: 2009 SSC Ultimate Aero TT\"></textarea>\n<label for=\"project\">Project ID (load an existing model or edit it)</label><input id=\"project\" placeholder=\"Paste project ID, e.g. a78e6599-cf61-4feb-8395-c5a09ef0deb1\"><button id=\"loadProject\" type=\"button\">Load project preview</button>\n<button id=\"render\">Create 3D model from photos</button><div id=\"status\" role=\"status\"></div></section>\n<section class=\"panel\"><model-viewer id=\"modelViewer\" camera-controls auto-rotate auto-rotate-delay=\"2500\" rotation-per-second=\"18deg\" shadow-intensity=\"1\" exposure=\"1\" environment-image=\"neutral\" interaction-prompt=\"none\"></model-viewer><div id=\"viewerStatus\">Paste a project ID to load its interactive 3D model.</div><img id=\"preview\" alt=\"Rendered 3D model preview\"><p><a id=\"download\" href=\"#\">Download editable .blend project</a></p><p class=\"hint\" id=\"projectInfo\"></p></section></main>\n<script type=\"module\" src=\"https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js\"></script>\n<script>\nconst promptBox=document.getElementById('prompt'),projectBox=document.getElementById('project'),renderButton=document.getElementById('render'),loadButton=document.getElementById('loadProject'),status=document.getElementById('status'),preview=document.getElementById('preview'),viewer=document.getElementById('modelViewer'),viewerStatus=document.getElementById('viewerStatus'),download=document.getElementById('download'),projectInfo=document.getElementById('projectInfo');\nlet previewUrl=null,downloadUrl=null;\nasync function api(path,options){const response=await fetch(path,options);if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.error&&data.error.message||'Request failed ('+response.status+')')}return response;}\nasync function loadProject(){const id=projectBox.value.trim();if(!id){status.textContent='Paste a project ID first.';return;}status.textContent='Loading project...';projectInfo.textContent='Project ID: '+id;preview.style.display='none';viewer.style.display='block';try{const blendResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/blend');if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(await blendResponse.blob());download.href=downloadUrl;download.download='cornerbot-'+id+'.blend';download.style.display='inline';try{const gltfResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/gltf');viewer.src=URL.createObjectURL(await gltfResponse.blob());viewerStatus.textContent='3D model loaded. Drag to rotate and pinch to zoom.';status.textContent='Project loaded.';}catch(gltfError){const imageResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/preview');if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(await imageResponse.blob());preview.src=previewUrl;preview.style.display='block';viewer.style.display='none';viewerStatus.textContent='This project has a rendered preview, but no interactive 3D file yet.';status.textContent='Rendered preview loaded. Create a new model to get an interactive 3D preview.';}}catch(error){status.textContent=error.message+' Check that the project ID is correct.';}}\nloadButton.addEventListener('click',loadProject);\nrenderButton.addEventListener('click',async()=>{const prompt=promptBox.value.trim();if(!prompt){status.textContent='Describe what you want to model.';return;}renderButton.disabled=true;preview.style.display='none';download.style.display='none';projectInfo.textContent='';if(previewUrl)URL.revokeObjectURL(previewUrl);if(downloadUrl)URL.revokeObjectURL(downloadUrl);status.textContent='Finding suitable photos and reconstructing a 3D model...';try{\nconst payload={prompt};if(projectBox.value.trim())payload.projectId=projectBox.value.trim();\nconst created=await api('/v1/3d/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json());\nprojectBox.value=created.projectId;projectInfo.textContent='Project ID: '+created.projectId+' · Job ID: '+created.jobId;status.textContent='Cloud render queued. You can leave this page open while Blender works.';\nlet job=null;for(let i=0;i<120;i++){await new Promise(resolve=>setTimeout(resolve,3000));job=await api(created.statusUrl).then(r=>r.json());status.textContent='Render status: '+job.status;if(job.status==='complete')break;if(job.status==='failed')throw new Error(job.error||'Blender render failed');}\nif(!job||job.status!=='complete')throw new Error('The render is taking longer than expected. Your job may still be running; check again using job ID '+created.jobId);\nawait loadProject();status.textContent='Model complete.';\n}catch(error){status.textContent=error.message;}finally{renderButton.disabled=false;}});\n</script></body></html>", { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+  return new Response("<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"theme-color\" content=\"#090909\"><title>Corner Bot · 3D Studio</title>\n<style>\n*{box-sizing:border-box}body{margin:0;background:#090909;color:#eee;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}header{padding:18px 20px;border-bottom:1px solid #252525;display:flex;align-items:center;gap:12px}.logo{width:34px;height:34px;border-radius:11px;background:#1d1d1d;display:grid;place-items:center;color:#8ee36d;font-weight:800}h1{font-size:17px;margin:0}small,.hint{color:#888}main{width:min(820px,100%);margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px}.panel{border:1px solid #292929;border-radius:14px;padding:16px;background:#111}label{display:block;color:#bbb;font-size:13px;margin:10px 0 6px}input,textarea,button{font:inherit}input,textarea{width:100%;background:#090909;color:#eee;border:1px solid #333;border-radius:9px;padding:11px}textarea{min-height:110px;resize:vertical}button{border:0;border-radius:11px;background:#a5e58b;color:#101510;padding:12px 18px;font-weight:700;cursor:pointer;margin-top:12px}button:disabled{opacity:.5;cursor:wait}#status{min-height:20px;color:#aaa;font-size:13px}#modelViewer{width:100%;height:min(62vh,520px);min-height:300px;display:block;background:#090d12;border:1px solid #292929;border-radius:12px;--poster-color:#090d12}#viewerStatus{font-size:12px;color:#999;margin:8px 2px}#loadProject{background:#242824;color:#e5eee1;margin-left:8px}#preview{width:100%;border-radius:12px;border:1px solid #292929;display:none;background:#050505}a{color:#a5e58b}#download{display:none}.hint{font-size:12px;line-height:1.5}.color-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.color-grid input[type=color]{height:44px;padding:4px;cursor:pointer}.color-grid select{width:100%;margin-top:8px;background:#090909;color:#eee;border:1px solid #333;border-radius:8px;padding:9px}@media(max-width:520px){.color-grid{grid-template-columns:1fr}}\n</style></head><body>\n<header><div class=\"logo\">C</div><div><h1>Corner Bot · 3D Studio</h1><small>Cloud Blender renderer</small></div></header>\n<main><section class=\"panel\"><div class=\"hint\">Describe an object. Corner Bot will use real photos to reconstruct a 3D mesh, import it into Blender, and return the editable project.</div>\n<label for=\"prompt\">What should I model?</label><textarea id=\"prompt\" maxlength=\"1600\" placeholder=\"For example: 2009 SSC Ultimate Aero TT\"></textarea>\n<label for=\"project\">Project ID (load an existing model or edit it)</label><input id=\"project\" placeholder=\"Paste project ID, e.g. a78e6599-cf61-4feb-8395-c5a09ef0deb1\"><button id=\"loadProject\" type=\"button\">Load project preview</button>\n<button id=\"render\">Create 3D model from photos</button><div id=\"status\" role=\"status\"></div></section>\n<section class=\"panel\"><model-viewer id=\"modelViewer\" camera-controls auto-rotate auto-rotate-delay=\"2500\" rotation-per-second=\"18deg\" shadow-intensity=\"1\" exposure=\"1\" environment-image=\"neutral\" interaction-prompt=\"none\"></model-viewer><div id=\"viewerStatus\">Paste a project ID to load its interactive 3D model.</div><img id=\"preview\" alt=\"Rendered 3D model preview\"><p><a id=\"download\" href=\"#\">Download editable .blend project</a></p><p class=\"hint\" id=\"projectInfo\"></p></section></main>\n<script type=\"module\" src=\"https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js\"></script>\n<script>\nconst promptBox=document.getElementById('prompt'),projectBox=document.getElementById('project'),renderButton=document.getElementById('render'),loadButton=document.getElementById('loadProject'),status=document.getElementById('status'),preview=document.getElementById('preview'),viewer=document.getElementById('modelViewer'),viewerStatus=document.getElementById('viewerStatus'),download=document.getElementById('download'),projectInfo=document.getElementById('projectInfo'),primaryColor=document.getElementById('primaryColor'),secondaryColor=document.getElementById('secondaryColor'),tertiaryColor=document.getElementById('tertiaryColor'),tertiaryMode=document.getElementById('tertiaryMode');\nlet previewUrl=null,downloadUrl=null;tertiaryMode.addEventListener('change',()=>{tertiaryColor.disabled=tertiaryMode.value==='none';tertiaryColor.style.opacity=tertiaryColor.disabled?'.35':'1';});\nasync function api(path,options){const response=await fetch(path,options);if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.error&&data.error.message||'Request failed ('+response.status+')')}return response;}\nasync function loadProject(){const id=projectBox.value.trim();if(!id){status.textContent='Paste a project ID first.';return;}status.textContent='Loading project...';projectInfo.textContent='Project ID: '+id;preview.style.display='none';viewer.style.display='block';try{const blendResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/blend');if(downloadUrl)URL.revokeObjectURL(downloadUrl);downloadUrl=URL.createObjectURL(await blendResponse.blob());download.href=downloadUrl;download.download='cornerbot-'+id+'.blend';download.style.display='inline';try{const gltfResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/gltf');viewer.src=URL.createObjectURL(await gltfResponse.blob());viewerStatus.textContent='3D model loaded. Drag to rotate and pinch to zoom.';status.textContent='Project loaded.';}catch(gltfError){const imageResponse=await api('/v1/3d/projects/'+encodeURIComponent(id)+'/preview');if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(await imageResponse.blob());preview.src=previewUrl;preview.style.display='block';viewer.style.display='none';viewerStatus.textContent='This project has a rendered preview, but no interactive 3D file yet.';status.textContent='Rendered preview loaded. Create a new model to get an interactive 3D preview.';}}catch(error){status.textContent=error.message+' Check that the project ID is correct.';}}\nloadButton.addEventListener('click',loadProject);\nrenderButton.addEventListener('click',async()=>{const prompt=promptBox.value.trim();if(!prompt){status.textContent='Describe what you want to model.';return;}renderButton.disabled=true;preview.style.display='none';download.style.display='none';projectInfo.textContent='';if(previewUrl)URL.revokeObjectURL(previewUrl);if(downloadUrl)URL.revokeObjectURL(downloadUrl);status.textContent='Starting model job...';try{\nconst payload={prompt,colors:{primary:primaryColor.value,secondary:secondaryColor.value,tertiary:tertiaryMode.value==='none'?null:tertiaryColor.value}};if(projectBox.value.trim())payload.projectId=projectBox.value.trim();\nconst created=await api('/v1/3d/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json());\nprojectBox.value=created.projectId;projectInfo.textContent='Project ID: '+created.projectId+' · Job ID: '+created.jobId;status.textContent='Cloud render queued. You can leave this page open while Blender works.';\nlet job=null;for(let i=0;i<120;i++){await new Promise(resolve=>setTimeout(resolve,3000));job=await api(created.statusUrl).then(r=>r.json());status.textContent='Render status: '+job.status;if(job.status==='complete')break;if(job.status==='failed')throw new Error(job.error||'Blender render failed');}\nif(!job||job.status!=='complete')throw new Error('The render is taking longer than expected. Your job may still be running; check again using job ID '+created.jobId);\nawait loadProject();status.textContent='Model complete.';\n}catch(error){status.textContent=error.message;}finally{renderButton.disabled=false;}});\n</script></body></html>", { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 function validProjectId(value) {
   return typeof value === "string" && PROJECT_ID_RE.test(value);
@@ -177,7 +177,7 @@ function bytesToBase64(bytes) {
   }
   return btoa(binary);
 }
-async function findCommonsReferences(prompt) {
+async function findCommonsReferences(prompt,onProgress=async()=>{}) {
   // Extract the object name from a natural-language modeling instruction.
   const query = prompt
     .replace(/\b(make|create|build|generate|3d|model|modeling|render|please|a|an|the|of|for|in|with|yellow|gold|blue|black|white|green|red|silver|grey|gray)\b/gi, " ")
@@ -201,6 +201,7 @@ async function findCommonsReferences(prompt) {
   };
 
   for (const searchTerm of searches) {
+    await onProgress('searching_references');
     try {
       // Use generator=search and imageinfo in a single Commons API call.
       // This avoids losing results between a search response and a second
@@ -277,14 +278,12 @@ async function findCommonsReferences(prompt) {
   console.log("General modeling references collected:", found.length, "from query:", query);
   return found.slice(0, 6);
 }
-async function makeReferenceScenePlan(env, prompt, existing) {
+async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=>{}) {
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|ssc|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
   let references = [];
-  try { references = await findCommonsReferences(prompt); }
+  try { references = await findCommonsReferences(prompt,onProgress); }
   catch (error) { console.warn("Reference search unavailable:", error); }
-  if (isVehicleRequest && references.length === 0) {
-    throw new Error("No suitable vehicle reference photos were found. The model was not allowed to generate a generic car.");
-  }
+  if (references.length === 0) throw new Error("No freely licensed real reference photos were found for this object. Try a more specific name or model.");
   const content = [{
     type: "text",
     text: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null) +
@@ -306,9 +305,8 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   }
   const referenceImageCount = content.filter(part => part.type === "image_url").length;
   console.log("Reference images loaded for visual planning:", referenceImageCount);
-  if (isVehicleRequest && referenceImageCount === 0) {
-    throw new Error("No usable vehicle reference images could be loaded for visual planning.");
-  }
+  if (referenceImageCount === 0) throw new Error("The reference photos could not be loaded for visual planning.");
+  await onProgress("building_scene");
   const result = await env.AI.run(REFERENCE_VISION_MODEL, {
     messages: [
       { role: "system", content: SCENE_PROMPT + " Reference images are supplied in the user message. Use them to infer geometry and distinctive design features for any requested object. Use editable custom mesh and curve components for detailed geometry. For vehicles include a vehicle_profile object with body_stations, cabin_stations, wheel_x_positions, wheel_radius, and wheel_width. Do not return code. Return valid JSON only." },
@@ -423,65 +421,42 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   plan.referenceImageCount = content.filter(part => part.type === "image_url").length;
   return plan;
 }
-async function createBlenderJob(request, env) {
-  if (!env.BLENDER_KV || !env.GITHUB_TOKEN) return json({ error: { message: "Blender cloud runner is not configured" } }, 503);
-  let body;
-  try { body = await request.json(); } catch { return json({ error: { message: "Request body must be valid JSON" } }, 400); }
-  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-  if (!prompt || prompt.length > MAX_PROMPT_CHARS) return json({ error: { message: "prompt must contain 1 to 1600 characters" } }, 400);
-  const projectId = body.projectId ? body.projectId : crypto.randomUUID();
-  if (!validProjectId(projectId)) return json({ error: { message: "Invalid projectId" } }, 400);
-  let existing = null;
-  if (body.projectId) existing = await env.BLENDER_KV.get("projects/" + projectId + "/scene.json", "json");
-  let plan;
+function normalizePalette(value) {
+  const valid = input => typeof input === "string" && /^#[0-9a-f]{6}$/i.test(input);
+  const rgba = input => { const hex = input.slice(1); return [0,2,4].map(offset => parseInt(hex.slice(offset,offset+2),16)/255).concat(1); };
+  if (!value || typeof value !== "object") value = {};
+  return { primary:rgba(valid(value.primary)?value.primary:"#d6d6d6"), secondary:rgba(valid(value.secondary)?value.secondary:"#252a32"), tertiary:value.tertiary===null?null:rgba(valid(value.tertiary)?value.tertiary:"#7c9db8") };
+}
+async function prepareAndDispatchBlenderJob(env, job, prompt, existing, palette) {
+  const update = async (status, extra={}) => writeJob(env,{...job,...extra,status,updatedAt:new Date().toISOString()});
   try {
-    // Search real photos, send them to the vision model, and build a geometric
-    // scene plan from their shapes and details. Photos are never Blender output.
-    plan = await makeReferenceScenePlan(env, prompt, existing);
-    if (!plan || plan.photo_collection || !Array.isArray(plan.objects)) {
-      throw new Error("Reference vision did not return a valid 3D scene plan.");
-    }
-  } catch (error) {
-    console.error("Reference-based 3D scene planning failed:", error);
-    const detail = error instanceof Error ? error.message : String(error);
-    return json({ error: { message: "3D model planning failed: " + detail.slice(0, 500) } }, 422);
+    await update("searching_references");
+    const plan = await makeReferenceScenePlan(env,prompt,existing,async stage=>update(stage));
+    if (!plan || plan.photo_collection || !Array.isArray(plan.objects)) throw new Error("Reference vision did not return a valid 3D scene plan.");
+    plan.palette=palette;
+    await env.BLENDER_KV.put("scenes/"+job.id,JSON.stringify(plan),{expirationTtl:60*60*24*14});
+    await update("queued",{title:plan.title||prompt.slice(0,100)});
+    const dispatch=await fetch("https://api.github.com/repos/"+BLENDER_REPO+"/actions/workflows/"+BLENDER_WORKFLOW+"/dispatches",{method:"POST",headers:{"authorization":"Bearer "+env.GITHUB_TOKEN,"accept":"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"CornerBot-Blender-Runner"},body:JSON.stringify({ref:"main",inputs:{job_id:job.id}})});
+    if(!dispatch.ok){let detail="";try{const payload=await dispatch.json();detail=typeof payload.message==="string"?payload.message:JSON.stringify(payload);}catch{detail=(await dispatch.text()).slice(0,500);}throw new Error("GitHub Actions rejected workflow dispatch (HTTP "+dispatch.status+"): "+detail.slice(0,350));}
+  } catch(error) {
+    const detail=String(error?.message||error||"Unknown planning error").replace(/Bearer\s+\S+/gi,"Bearer [redacted]").slice(0,500);
+    await update("failed",{error:detail});console.error("Background 3D planning failed:",detail);
   }
-  const jobId = crypto.randomUUID();
-  const job = {
-    id: jobId, projectId, status: "queued", title: plan.title || prompt.slice(0, 100), prompt,
-    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
-  };
-  await env.BLENDER_KV.put("scenes/" + jobId, JSON.stringify(plan), { expirationTtl: 60 * 60 * 24 * 14 });
-  await writeJob(env, job);
-  try {
-    const dispatch = await fetch("https://api.github.com/repos/" + BLENDER_REPO + "/actions/workflows/" + BLENDER_WORKFLOW + "/dispatches", {
-      method: "POST",
-      headers: {
-        "authorization": "Bearer " + env.GITHUB_TOKEN,
-        "accept": "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-        "content-type": "application/json",
-        "user-agent": "CornerBot-Blender-Runner"
-      },
-      body: JSON.stringify({ ref: "main", inputs: { job_id: jobId } })
-    });
-    if (!dispatch.ok) {
-      let detail = "";
-      try {
-        const payload = await dispatch.json();
-        detail = typeof payload.message === "string" ? payload.message : JSON.stringify(payload);
-      } catch {
-        detail = (await dispatch.text()).slice(0, 500);
-      }
-      throw new Error("GitHub Actions rejected workflow dispatch (HTTP " + dispatch.status + "): " + detail.slice(0, 350));
-    }
-  } catch (error) {
-    const detail = String(error?.message || error || "Unknown dispatch error").replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]").slice(0, 500);
-    await writeJob(env, { ...job, status: "failed", error: detail });
-    console.error("GitHub Actions dispatch failed:", detail);
-    return json({ error: { message: detail } }, 502);
-  }
-  return json({ jobId, projectId, status: "queued", statusUrl: "/v1/3d/jobs/" + jobId }, 202);
+}
+async function createBlenderJob(request, env, executionCtx) {
+  if (!env.BLENDER_KV || !env.GITHUB_TOKEN) return json({error:{message:"Blender cloud runner is not configured"}},503);
+  let body;try{body=await request.json();}catch{return json({error:{message:"Request body must be valid JSON"}},400);}
+  const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
+  if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:{message:"prompt must contain 1 to 1600 characters"}},400);
+  const projectId=body.projectId?body.projectId:crypto.randomUUID();
+  if(!validProjectId(projectId))return json({error:{message:"Invalid projectId"}},400);
+  let existing=null;if(body.projectId)existing=await env.BLENDER_KV.get("projects/"+projectId+"/scene.json","json");
+  const jobId=crypto.randomUUID(),palette=normalizePalette(body.colors);
+  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  await writeJob(env,job);
+  const task=prepareAndDispatchBlenderJob(env,job,prompt,existing,palette);
+  if(executionCtx&&typeof executionCtx.waitUntil==="function")executionCtx.waitUntil(task);else await task;
+  return json({jobId,projectId,status:"planning",statusUrl:"/v1/3d/jobs/"+jobId},202);
 }
 async function publicJob(request, env, jobId) {
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: { message: "Invalid job ID" } }, 400);
@@ -551,9 +526,9 @@ async function internalFailed(request, env, jobId) {
   return json({ ok: true });
 }
 
-export default {async fetch(request,env){const url=new URL(request.url);if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders});if(request.method==="GET"&&(url.pathname==="/"||url.pathname==="/playground"))return playground();if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Corner Bot AI API"});
+export default {async fetch(request,env,ctx){const url=new URL(request.url);if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders});if(request.method==="GET"&&(url.pathname==="/"||url.pathname==="/playground"))return playground();if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Corner Bot AI API"});
 if(request.method==="GET"&&url.pathname==="/modeling")return modelPage();
-if(request.method==="POST"&&url.pathname==="/v1/3d/jobs")return createBlenderJob(request,env);
+if(request.method==="POST"&&url.pathname==="/v1/3d/jobs")return createBlenderJob(request,env,ctx);
 const jobRoute=url.pathname.match(/^\/v1\/3d\/jobs\/([^/]+)$/);
 if(request.method==="GET"&&jobRoute)return publicJob(request,env,jobRoute[1]);
 const assetRoute=url.pathname.match(/^\/v1\/3d\/projects\/([^/]+)\/(preview|blend|gltf)$/);
