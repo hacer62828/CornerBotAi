@@ -119,8 +119,28 @@ def add_object(spec):
         bpy.context.object.data.body = spec["text"]
         bpy.context.object.data.extrude = 0.01
         bpy.context.object.data.bevel_depth = 0.002
+    elif kind == "mesh":
+        mesh = bpy.data.meshes.new(str(spec.get("name", "Custom mesh")) + " geometry")
+        mesh.from_pydata(spec["vertices"], [], spec["faces"])
+        mesh.update()
+        obj = bpy.data.objects.new(str(spec.get("name", "Custom mesh")), mesh)
+        bpy.context.collection.objects.link(obj)
+    elif kind == "curve":
+        data = bpy.data.curves.new(str(spec.get("name", "Custom curve")) + " path", "CURVE")
+        data.dimensions = "3D"
+        data.resolution_u = 24
+        data.bevel_depth = float(spec.get("bevel_depth", 0.015))
+        data.bevel_resolution = 5
+        spline = data.splines.new("BEZIER")
+        spline.bezier_points.add(len(spec["points"]) - 1)
+        for point, coordinate in zip(spline.bezier_points, spec["points"]):
+            point.co = coordinate
+            point.handle_left_type = "AUTO"
+            point.handle_right_type = "AUTO"
+        obj = bpy.data.objects.new(str(spec.get("name", "Custom curve")), data)
+        bpy.context.collection.objects.link(obj)
     else:
-        raise ValueError("Unsupported primitive")
+        raise ValueError("Unsupported geometry component")
 
     obj = bpy.context.object
     obj.name = name
@@ -144,9 +164,9 @@ def add_object(spec):
     obj.scale = safe_scale
     obj.data.materials.append(make_material(spec))
 
-    if spec["bevel"] > 0 and obj.type == "MESH":
+    if float(spec.get("bevel", 0)) > 0 and obj.type == "MESH":
         modifier = obj.modifiers.new(name="Soft edges", type="BEVEL")
-        modifier.width = spec["bevel"]
+        modifier.width = float(spec.get("bevel", 0))
         modifier.segments = 6
         if hasattr(modifier, "affect"):
             modifier.affect = "EDGES"
