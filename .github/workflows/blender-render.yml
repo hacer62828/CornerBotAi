@@ -165,6 +165,7 @@ jobs:
           API_BASE: https://cornerbot-ai-api.hacer62828.workers.dev
         run: |
           set -euo pipefail
+          export PYTHONPATH="/usr/lib/python3/dist-packages:${PYTHONPATH:-}"
           BLENDER_ARGS=(--plan /tmp/cornerbot-scene.json --reference-images /tmp/cornerbot-reference-paths.json --model-file /tmp/cornerbot-source-model.glb --model-manifest /tmp/cornerbot-model-source.json --blend-out /tmp/cornerbot-project.blend --preview-out /tmp/cornerbot-preview.png --glb-out /tmp/cornerbot-model.glb)
           blender --background --python blender/render_scene.py -- "${BLENDER_ARGS[@]}"
 
