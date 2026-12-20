@@ -24,12 +24,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y blender curl python3-numpy build-essential cmake
 
-      - name: Set up Python for image-to-3D
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-
-      - name: Fetch scene and download source image
+      - name: Fetch scene and download temporary Blender modeling photos
         id: source
         env:
           JOB_ID: ${{ inputs.job_id }}
@@ -41,82 +36,63 @@ jobs:
             -H "Authorization: Bearer $JOB_ID" \
             "$API_BASE/internal/blender/jobs/$JOB_ID/scene" \
             -o /tmp/cornerbot-scene.json
-          python - <<'PY'
+          python3 - <<'PY'
           import json, os, urllib.request
-          from urllib.parse import urlsplit
           from pathlib import Path
+          from urllib.parse import urlsplit
 
           plan = json.loads(Path("/tmp/cornerbot-scene.json").read_text())
-          url = plan.get("model_image_url")
-          if not url:
-              request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-              vehicle_terms = ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck", "sedan", "suv", "pickup", "convertible", "ssc", "ferrari", "porsche", "bmw", "audi", "toyota", "honda", "mercedes", "nissan", "tesla")
-              if any(term in request_text for term in vehicle_terms):
-                  raise SystemExit("No source photograph was found for this vehicle. Refusing to report a procedural fallback as image-to-3D reconstruction.")
-              print("No source image attached; non-vehicle geometry fallback is allowed.")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("available=false\\n")
-              raise SystemExit(0)
-
-          parsed = urlsplit(url)
-          if parsed.scheme != "https" or parsed.hostname not in {"upload.wikimedia.org", "commons.wikimedia.org", "thumb.wikimedia.org"}:
-              raise SystemExit("Source image URL is not on an approved Wikimedia host")
-          request = urllib.request.Request(url, headers={"User-Agent": "CornerBotAI/1.0 (image-to-3D reconstruction)"})
-          with urllib.request.urlopen(request, timeout=45) as response:
-              final = urlsplit(response.geturl())
-              if final.scheme != "https" or final.hostname not in {"upload.wikimedia.org", "thumb.wikimedia.org"}:
-                  raise SystemExit("Source image redirected to an unapproved host")
-              mime = response.headers.get("Content-Type", "").split(";")[0].lower()
-              data = response.read(20 * 1024 * 1024 + 1)
-          if len(data) < 4096 or len(data) > 20 * 1024 * 1024 or not mime.startswith("image/"):
-              raise SystemExit("Source image is empty, oversized, or not an image")
-          if data.startswith(b"\\xff\\xd8\\xff"):
-              extension = "jpg"
-          elif data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
-              extension = "png"
-          elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-              extension = "webp"
-          else:
-              raise SystemExit("Source image format is not supported")
-          target = Path("/tmp/cornerbot-source." + extension)
-          target.write_bytes(data)
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write("available=true\\n")
-              out.write("path=" + str(target) + "\\n")
-          print("Downloaded image-to-3D input:", target.name, "bytes:", len(data))
+          references = plan.get("model_reference_images") or []
+          if not references and plan.get("model_image_url"):
+              references = [{"title": plan.get("model_image_title", "Photo reference"),
+                             "imageUrl": plan["model_image_url"]}]
+          request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
+          vehicle_terms = ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck", "sedan", "suv", "pickup", "convertible", "ssc", "ferrari", "porsche", "bmw", "audi", "toyota", "honda", "mercedes", "nissan", "tesla")
+          is_vehicle = any(term in request_text for term in vehicle_terms)
+          output_dir = Path("/tmp/cornerbot-modeling-photos")
+          output_dir.mkdir(parents=True, exist_ok=True)
+          manifest = []
+          for index, item in enumerate(references[:8]):
+              url = item.get("imageUrl", "")
+              parsed = urlsplit(url)
+              if parsed.scheme != "https" or parsed.hostname not in {
+                  "upload.wikimedia.org", "commons.wikimedia.org", "thumb.wikimedia.org"
+              }:
+                  print("Skipping unapproved photo URL:", item.get("title", "untitled"))
+                  continue
+              try:
+                  request = urllib.request.Request(
+                      url, headers={"User-Agent": "CornerBotAI/1.0 (Blender modeling guides)"}
+                  )
+                  with urllib.request.urlopen(request, timeout=45) as response:
+                      final = urlsplit(response.geturl())
+                      if final.scheme != "https" or final.hostname not in {
+                          "upload.wikimedia.org", "thumb.wikimedia.org"
+                      }:
+                          raise RuntimeError("redirected to unapproved host")
+                      data = response.read(20 * 1024 * 1024 + 1)
+                  if len(data) < 4096 or len(data) > 20 * 1024 * 1024:
+                      raise RuntimeError("photo size outside safe limits")
+                  if data.startswith(b"\\xff\\xd8\\xff"):
+                      extension = "jpg"
+                  elif data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                      extension = "png"
+                  elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                      extension = "webp"
+                  else:
+                      raise RuntimeError("unsupported image format")
+                  target = output_dir / ("reference-%02d.%s" % (index + 1, extension))
+                  target.write_bytes(data)
+                  manifest.append({"path": str(target), "title": item.get("title", "Photo reference")})
+                  print("Downloaded modeling photo:", item.get("title", target.name), "bytes:", len(data))
+              except Exception as error:
+                  print("Could not download modeling photo:", item.get("title", "untitled"), str(error))
+          if is_vehicle and not manifest:
+              raise SystemExit("No usable vehicle photographs reached Blender; refusing to generate a photo-free generic car.")
+          manifest_path = Path("/tmp/cornerbot-reference-paths.json")
+          manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+          print("Prepared", len(manifest), "temporary Blender modeling photos.")
           PY
-
-      - name: Cache TripoSR model weights
-        if: steps.source.outputs.available == 'true'
-        uses: actions/cache@v4
-        with:
-          path: .cache/huggingface
-          key: triposr-model-v1-${{ runner.os }}
-
-      - name: Reconstruct a real mesh from the source image
-        id: reconstruction
-        if: steps.source.outputs.available == 'true'
-        timeout-minutes: 25
-        env:
-          OMP_NUM_THREADS: "2"
-          MKL_NUM_THREADS: "2"
-          HF_HOME: ${{ github.workspace }}/.cache/huggingface
-        run: |
-          set -euo pipefail
-          git clone --depth 1 https://github.com/VAST-AI-Research/TripoSR.git /tmp/TripoSR
-          python -m pip install --upgrade pip setuptools wheel
-          python -m pip install numpy==1.26.4
-          python -m pip install torch==2.1.2 torchvision==0.16.2 --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install omegaconf==2.3.0 Pillow==10.1.0 einops==0.7.0 transformers==4.35.0 trimesh==4.0.5 "rembg[cpu]==2.0.64" huggingface-hub "imageio[ffmpeg]" xatlas==0.0.9 moderngl==5.10.0
-          python -m pip install git+https://github.com/tatsy/torchmcubes.git
-          python /tmp/TripoSR/run.py "${{ steps.source.outputs.path }}" \
-            --device cpu \
-            --output-dir /tmp/cornerbot-reconstruction \
-            --mc-resolution 128 \
-            --chunk-size 1024 \
-            --model-save-format glb
-          test -s /tmp/cornerbot-reconstruction/0/mesh.glb
-          echo "TripoSR produced a 3D mesh."
 
       - name: Render Blender project and return files
         env:
@@ -124,13 +100,7 @@ jobs:
           API_BASE: https://cornerbot-ai-api.silsalkurainers.workers.dev
         run: |
           set -euo pipefail
-          BLENDER_ARGS=(--plan /tmp/cornerbot-scene.json --blend-out /tmp/cornerbot-project.blend --preview-out /tmp/cornerbot-preview.png --glb-out /tmp/cornerbot-model.glb)
-          if [ -s /tmp/cornerbot-reconstruction/0/mesh.glb ]; then
-            echo "Importing reconstructed image-to-3D mesh into Blender."
-            BLENDER_ARGS+=(--image-mesh /tmp/cornerbot-reconstruction/0/mesh.glb)
-          else
-            echo "Image-to-3D reconstruction unavailable; using the vision-guided Blender geometry fallback."
-          fi
+          BLENDER_ARGS=(--plan /tmp/cornerbot-scene.json --reference-images /tmp/cornerbot-reference-paths.json --blend-out /tmp/cornerbot-project.blend --preview-out /tmp/cornerbot-preview.png --glb-out /tmp/cornerbot-model.glb)
           blender --background --python blender/render_scene.py -- "${BLENDER_ARGS[@]}"
 
           python - <<'PY'
