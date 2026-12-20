@@ -77,7 +77,7 @@ const created=await api('/v1/3d/jobs',{method:'POST',headers:{'content-type':'ap
 projectBox.value=created.projectId;projectInfo.textContent='Project ID: '+created.projectId+' · Job ID: '+created.jobId;showStage('planning');
 let job=null;for(let i=0;i<1200;i++){await new Promise(resolve=>setTimeout(resolve,3000));job=await api(created.statusUrl).then(r=>r.json());showStage(job.status);if(job.status==='complete')break;if(job.status==='failed')throw new Error(job.error||'Model planning or Blender rendering failed');}
 if(!job||job.status!=='complete')throw new Error('Your job is still running in the background. Job ID: '+created.jobId);
-await loadProject();status.textContent='Model complete.';
+await loadProject();if(job.sourceModel){const source=job.sourceModel;projectInfo.textContent+=' · Imported: '+(source.title||'source model')+' · '+(source.source||'public library')+' · '+(source.license||'licence not listed');}status.textContent='Original source model imported and rendered.';
 }catch(error){status.textContent=error.message;}finally{renderButton.disabled=false;renderButton.textContent='Create 3D model ↗';}});
 </script></body></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
@@ -645,7 +645,14 @@ async function internalResult(request, env, jobId) {
       env.BLENDER_KV.put(prefix + "model.glb", gltf, { expirationTtl: 60 * 60 * 24 * 30 }),
       env.BLENDER_KV.put(prefix + "scene.json", scene, { expirationTtl: 60 * 60 * 24 * 30 })
     ]);
-    await writeJob(env, { ...job, status: "complete", completedAt: new Date().toISOString() });
+    const sourceModel = body.sourceModel && typeof body.sourceModel === "object" ? {
+      source: String(body.sourceModel.source || "").slice(0,100),
+      title: String(body.sourceModel.title || "").slice(0,180),
+      assetPage: typeof body.sourceModel.assetPage === "string" && body.sourceModel.assetPage.startsWith("https://") ? body.sourceModel.assetPage : "",
+      license: String(body.sourceModel.license || "").slice(0,180),
+      matchScore: Number.isFinite(Number(body.sourceModel.matchScore)) ? Math.max(0,Math.min(1,Number(body.sourceModel.matchScore))) : null
+    } : null;
+    await writeJob(env, { ...job, status: "complete", sourceModel, completedAt: new Date().toISOString() });
     return json({ ok: true, status: "complete" });
   } catch (error) {
     console.error("Could not save Blender render", error);
