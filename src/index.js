@@ -325,11 +325,11 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       messages: [
         {
           role: "system",
-          content: SCENE_PROMPT + "\nThe previous vision response was empty or invalid. Create a complete scene plan from the text description alone. Return exactly one valid JSON object matching the schema. Do not use markdown or explanations. Include vehicle_profile for every vehicle."
+          content: SCENE_PROMPT + "\nThe previous response was empty or invalid. Re-examine the attached reference photos and create a complete scene plan that follows their actual proportions and details. Return exactly one valid JSON object matching the schema. Do not use markdown or explanations. Include vehicle_profile for every vehicle."
         },
         {
           role: "user",
-          content: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null) + "\nReturn only the complete JSON scene plan."
+          content: [...content, { type: "text", text: "Retry the same request using the attached reference photos. Correct the earlier response and return only the complete JSON scene plan." }]
         }
       ],
       max_tokens: 4096,
@@ -402,7 +402,7 @@ async function makeReferenceScenePlan(env, prompt, existing) {
     plan = validateScene(parseSceneJson(retry), true);
   }
   if (isVehicleRequest && !plan.vehicle_profile) {
-    console.warn("Vehicle profile was unavailable or invalid; Blender will use its built-in curved vehicle geometry.");
+    throw new Error("The visual planner could not derive valid vehicle geometry from the reference photos.");
   }
   plan.request = prompt;
   plan.references = references.map(({ title, pageUrl, license, author }) => ({ title, pageUrl, license, author }));
