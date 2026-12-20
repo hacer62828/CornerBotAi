@@ -72,6 +72,34 @@ jobs:
                   print(" -", round(score, 3), asset["title"], "|", asset["source"], "|", asset["license"])
           PY
 
+      - name: Validate added public model catalogues
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "blender")
+          import search_models
+          objects = search_models.search_three_ws("furniture", "furniture")
+          print("three.ws furniture results:", len(objects))
+          for score, asset in objects[:3]:
+              print(" -", round(score, 3), asset["title"], asset["license"])
+          assert objects, "three.ws object catalogue returned no furniture"
+          assert all(a["license"].lower() in ("cc0", "cc-by-4.0") for _, a in objects)
+          nasa = search_models.search_nasa("International Space Station", "space")
+          print("NASA ISS results:", len(nasa))
+          assert any("international space station" in a["title"].lower() for _, a in nasa), nasa
+          city = search_models.search_3dbag_cityjson("city", "environment")
+          assert city and city[0][1]["format"] == "cityjson", city
+          assert city[0][1]["license"] == "CC BY 4.0", city
+          assert "3DBAG" in city[0][1]["attribution"], city
+          score, asset = city[0]
+          search_models.download(asset["downloadUrl"], "/tmp/city-source.city.json", asset["format"])
+          print("Validated CityJSON source:", asset["title"], "|", asset["license"])
+          PY
+
+      - name: Import CityJSON city tile into Blender
+        run: |
+          blender --background --python-expr "import sys; sys.path.insert(0, 'blender'); import render_scene; objs=render_scene.import_cityjson('/tmp/city-source.city.json'); meshes=[o for o in objs if o.type=='MESH']; print('CityJSON Blender mesh groups:', len(meshes)); assert meshes"
+
       - name: Import original GLB into Blender
         run: |
           blender --background --python-expr "import bpy; bpy.ops.import_scene.gltf(filepath='/tmp/source.glb'); meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']; print('Imported mesh objects:', len(meshes)); assert meshes"
