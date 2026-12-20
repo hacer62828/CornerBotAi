@@ -1032,6 +1032,159 @@ def apply_source_palette(imported, palette):
                 base.default_value = tuple(color)
                 material.diffuse_color = tuple(color)
 
+def import_cityjson(filepath):
+    """Convert CityJSON city features into editable Blender mesh objects."""
+    document=json.loads(Path(filepath).read_text(encoding="utf-8"))
+    if document.get("type")!="CityJSON":
+        raise RuntimeError("The downloaded city source is not a CityJSON document.")
+    raw_vertices=document.get("vertices")
+    city_objects=document.get("CityObjects")
+    if not isinstance(raw_vertices,list) or not isinstance(city_objects,dict):
+        raise RuntimeError("CityJSON is missing its vertices or CityObjects collection.")
+    transform=document.get("transform") or {}
+    scale=transform.get("scale",[1.0,1.0,1.0])
+    translate=transform.get("translate",[0.0,0.0,0.0])
+    if len(scale)<3 or len(translate)<3:
+        raise RuntimeError("CityJSON coordinate transform is incomplete.")
+    world_vertices=[]
+    for vertex in raw_vertices:
+        if not isinstance(vertex,list) or len(vertex)<3:
+            world_vertices.append(None)
+            continue
+        world_vertices.append(tuple(float(vertex[i])*float(scale[i])+float(translate[i]) for i in range(3)))
+    valid=[vertex for vertex in world_vertices if vertex is not None]
+    if not valid:
+        raise RuntimeError("CityJSON contains no valid 3D vertices.")
+    # Rebase projected/geospatial coordinates near the origin. This keeps
+    # Blender precision stable while preserving relative dimensions.
+    origin=tuple(min(vertex[i] for vertex in valid) for i in range(3))
+    local_vertices=[tuple(vertex[i]-origin[i] for i in range(3)) if vertex is not None else None
+                    for vertex in world_vertices]
+
+    groups={}
+    def geometry_surfaces(geometry):
+        kind=str(geometry.get("type",""))
+        boundaries=geometry.get("boundaries")
+        if not isinstance(boundaries,list):
+            return []
+        if kind in ("MultiSurface","CompositeSurface"):
+            return boundaries
+        if kind in ("Solid","CompositeSolid"):
+            return [surface for shell in boundaries if isinstance(shell,list)
+                    for surface in shell]
+        if kind=="MultiSolid":
+            return [surface for solid in boundaries if isinstance(solid,list)
+                    for shell in solid if isinstance(shell,list)
+                    for surface in shell]
+        return []
+
+    face_count=0
+    for object_id, city_object in city_objects.items():
+        if not isinstance(city_object,dict):
+            continue
+        object_class=str(city_object.get("type","GenericCityObject"))
+        geometries=[g for g in city_object.get("geometry",[]) if isinstance(g,dict)]
+        supported=[g for g in geometries if g.get("type") in (
+            "MultiSurface","CompositeSurface","Solid","CompositeSolid","MultiSolid")]
+        if not supported:
+            continue
+        def lod_value(geometry):
+            try:
+                return float(geometry.get("lod",0))
+            except (TypeError,ValueError):
+                return 0.0
+        highest_lod=max(lod_value(g) for g in supported)
+        # CityJSON can store several LOD versions for one building. Import only
+        # the highest published LOD so the same building is not duplicated.
+        selected=[g for g in supported if lod_value(g)==highest_lod]
+        group=groups.setdefault(object_class,{"vertices":[],"faces":[],"vertex_map":{}})
+        for geometry in selected:
+            for surface in geometry_surfaces(geometry):
+                if not isinstance(surface,list) or not surface or not isinstance(surface[0],list):
+                    continue
+                ring=surface[0]
+                if len(ring)>3 and ring[0]==ring[-1]:
+                    ring=ring[:-1]
+                if len(ring)<3:
+                    continue
+                face=[]
+                valid_face=True
+                for source_index in ring:
+                    try:
+                        source_index=int(source_index)
+                        point=local_vertices[source_index]
+                    except (TypeError,ValueError,IndexError):
+                        valid_face=False
+                        break
+                    if point is None:
+                        valid_face=False
+                        break
+                    if source_index not in group["vertex_map"]:
+                        group["vertex_map"][source_index]=len(group["vertices"])
+                        group["vertices"].append(point)
+                    face.append(group["vertex_map"][source_index])
+                if valid_face and len(set(face))>=3:
+                    group["faces"].append(face)
+                    face_count+=1
+                    if face_count>2_000_000:
+                        raise RuntimeError("CityJSON tile exceeds the safe 3D face limit.")
+    if not face_count:
+        raise RuntimeError("No supported CityJSON surface geometry could be imported.")
+
+    material_colors={
+        "Building":(0.52,0.55,0.59,1.0),
+        "BuildingPart":(0.58,0.60,0.63,1.0),
+        "Road":(0.105,0.12,0.14,1.0),
+        "Railway":(0.18,0.19,0.21,1.0),
+        "WaterBody":(0.035,0.19,0.36,1.0),
+        "Bridge":(0.39,0.42,0.45,1.0),
+        "PlantCover":(0.12,0.25,0.10,1.0),
+        "SolitaryVegetationObject":(0.10,0.28,0.11,1.0),
+        "LandUse":(0.22,0.29,0.16,1.0)
+    }
+    imported=[]
+    for object_class, data in groups.items():
+        if not data["faces"]:
+            continue
+        mesh=bpy.data.meshes.new("CityJSON "+object_class+" mesh")
+        mesh.from_pydata(data["vertices"],[],data["faces"])
+        mesh.validate(verbose=False,clean_customdata=True)
+        mesh.update(calc_edges=True)
+        bm=bmesh.new()
+        bm.from_mesh(mesh)
+        if bm.faces:
+            bmesh.ops.recalc_face_normals(bm,faces=list(bm.faces))
+        bm.to_mesh(mesh)
+        bm.free()
+        obj=bpy.data.objects.new("CityJSON "+object_class,mesh)
+        bpy.context.collection.objects.link(obj)
+        obj["CityJSON class"]=object_class
+        obj["Source feature count"]=sum(
+            1 for value in city_objects.values()
+            if isinstance(value,dict) and str(value.get("type","GenericCityObject"))==object_class
+        )
+        color=material_colors.get(object_class,(0.48,0.50,0.53,1.0))
+        material=bpy.data.materials.new("CityJSON "+object_class+" material")
+        material.diffuse_color=color
+        material.use_nodes=True
+        shader=material.node_tree.nodes.get("Principled BSDF")
+        if shader:
+            shader.inputs["Base Color"].default_value=color
+            shader.inputs["Roughness"].default_value=0.82
+        mesh.materials.append(material)
+        imported.append(obj)
+    if not imported:
+        raise RuntimeError("CityJSON geometry could not be converted into Blender meshes.")
+    scene=bpy.context.scene
+    metadata=document.get("metadata") or {}
+    scene["CityJSON source reference system"]=str(metadata.get("referenceSystem","not specified"))
+    scene["CityJSON original vertex count"]=len(raw_vertices)
+    scene["CityJSON imported surface count"]=face_count
+    print("Imported CityJSON features:",len(imported),"mesh groups;",face_count,"surfaces")
+    print("CityJSON coordinate origin:",origin)
+    return imported
+
+
 def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
@@ -1052,10 +1205,13 @@ def main():
     reference_collection = None
     if args.model_file and Path(args.model_file).is_file():
         source = json.loads(Path(args.model_manifest).read_text(encoding="utf-8")) if args.model_manifest else {}
-        bpy.ops.import_scene.gltf(filepath=args.model_file)
-        imported = list(bpy.context.selected_objects)
-        if not imported:
-            imported = [obj for obj in bpy.context.scene.objects if obj.type in {"MESH","CURVE","EMPTY"}]
+        if str(source.get("format","glb")).lower()=="cityjson":
+            imported=import_cityjson(args.model_file)
+        else:
+            bpy.ops.import_scene.gltf(filepath=args.model_file)
+            imported = list(bpy.context.selected_objects)
+            if not imported:
+                imported = [obj for obj in bpy.context.scene.objects if obj.type in {"MESH","CURVE","EMPTY"}]
         if not any(obj.type == "MESH" for obj in imported):
             raise RuntimeError("The downloaded source model imported without editable mesh geometry.")
         scene = bpy.context.scene
@@ -1063,6 +1219,10 @@ def main():
         scene["Source asset"] = str(source.get("title","Downloaded 3D model"))
         scene["Source page"] = str(source.get("assetPage",""))
         scene["Asset licence"] = str(source.get("license","Not supplied"))
+        if source.get("attribution"):
+            scene["Required attribution"] = str(source.get("attribution"))
+        if source.get("sourceNote"):
+            scene["Source notes"] = str(source.get("sourceNote"))
         scene["Model match score"] = float(source.get("matchScore",0))
         for obj in imported:
             obj["CornerBot source asset"] = str(source.get("title","Downloaded 3D model"))
