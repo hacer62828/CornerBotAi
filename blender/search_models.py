@@ -197,7 +197,8 @@ def flatten_items(payload):
 
 def search_3dassets(query, category):
     category_queries = {
-        "vehicle": ["car","vehicle","automobile"],
+        "vehicle": ["car","vehicle","automobile","rally","sports car","supercar"],
+        "arena": ["arena","stadium","derby","bumper car"],
         "environment": ["city","beach","environment","landscape","urban","coastal"],
         "architecture": ["building","architecture","house"],
         "furniture": ["furniture","chair","table"],
@@ -316,6 +317,8 @@ def search_3d_asset_server(query, category):
     core_tokens=list(dict.fromkeys(tokens(query)))
     core_query=" ".join(core_tokens)
     variants=[query,core_query] if core_query else [query]
+    if category=="arena":
+        variants.extend(["game arena environment","indoor arena","vehicle game arena","bumper car arena"])
     if category=="environment":
         q=set(core_tokens)
         if q.intersection({"city","cities","urban","downtown","skyline"}):
@@ -410,7 +413,8 @@ def search_open_source_registry(query, category):
     projects=get_json("https://raw.githubusercontent.com/ToxSam/open-source-3D-assets/main/data/projects.json")
     if not isinstance(projects,list): return []
     category_terms={
-        "vehicle":["vehicle","transport","transit","aircraft"],
+        "vehicle":["vehicle","transport","transit","aircraft","automotive","car","rally"],
+        "arena":["arena","stadium","derby","motorsport","race track"],
         "environment":["environment","city","urban","landscape","coast","beach","terrain","village","town"],
         "architecture":["architecture","building","house"],
         "furniture":["furniture","interior","room"],
@@ -506,7 +510,7 @@ def search_nasa(query, category):
 
 def search_three_ws(query, category):
     """Search three.ws' public object-only GLB catalogue; objects are CC0 or CC-BY."""
-    if category == "environment":
+    if category in ("environment","arena"):
         return []
     payload=get_json("https://three.ws/api/objects/library?limit=1000", timeout=25)
     items=payload.get("objects",[]) if isinstance(payload,dict) else []
@@ -647,24 +651,44 @@ def search_3dbag_cityjson(query, category):
         "cityblock","cityblocks","building","buildings","neighborhood",
         "neighbourhood","architecture"
     }
-    # This is a sample Netherlands tile, not a substitute for a specifically
-    # named city such as Riga, New York, or Paris.
-    if not requested or not (requested & {"city","cities","cityscape","urban","town","downtown","cityblock","cityblocks"}):
+    # The 3DBAG API covers the Netherlands. These city-centre windows are
+    # small district samples, not complete city downloads.
+    if not requested:
+        return []
+    city_windows={
+        "delft":(85000.0,446700.034,85300.011,447000.0),
+        "amsterdam":(120850.0,486850.0,121150.0,487150.0),
+        "rotterdam":(92200.0,436350.0,92500.0,436650.0),
+        "the hague":(79600.0,454850.0,79900.0,455150.0),
+        "utrecht":(135850.0,455150.0,136150.0,455450.0)
+    }
+    selected_city=None
+    for city_name in city_windows:
+        if city_name in query.lower():
+            selected_city=city_name
+            break
+    generic_city_terms.update({"amsterdam","rotterdam","hague","utrecht","netherlands","delft"})
+    city_request=bool(requested & {"city","cities","cityscape","urban","town","downtown","cityblock","cityblocks"})
+    if not city_request and selected_city is None:
         return []
     if requested - generic_city_terms:
         return []
+    if selected_city is None:
+        selected_city="delft"
+    x1,y1,x2,y2=city_windows[selected_city]
     api_url="https://api.3dbag.nl/collections/pand/items?"+urllib.parse.urlencode({
-        "bbox":"85000.00,446700.034,85300.011,447000.0",
+        "bbox":"%.3f,%.3f,%.3f,%.3f"%(x1,y1,x2,y2),
         "limit":"100"
     })
+    city_label=selected_city.title()
     return [(0.67,{
         "source":"3DBAG / TU Delft CityJSON API",
-        "title":"Delft — 300 m 3D building district sample",
+        "title":city_label+" — 300 m 3D building district sample",
         "assetPage":"https://3dbag.nl/en/download",
         "downloadUrl":api_url,
         "license":"CC BY 4.0",
         "attribution":"© 3DBAG by tudelft3d and 3DGI. https://creativecommons.org/licenses/by/4.0/ ; source: https://docs.3dbag.nl/en/copyright/",
-        "description":"A 300-metre district sample of real 3D building geometry from Delft, Netherlands.",
+        "description":"A 300-metre district sample of real 3D building geometry from "+city_label+", Netherlands.",
         "format":"cityjson_api",
         "sourceNote":"Downloaded as CityJSONFeatures from the official 3DBAG API and converted to editable CityJSON meshes. This is a district sample, not the entire city."
     })]
