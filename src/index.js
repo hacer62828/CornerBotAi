@@ -586,9 +586,12 @@ async function searchPublicModels(request) {
     const response = await fetch("https://3d.shep.bot/v1/search?" + new URLSearchParams({q:query,type:"model",free:"true",downloadable:"true",limit:"24"}), {headers:{"accept":"application/json","user-agent":"CornerBotAI/1.0"}});
     if (!response.ok) throw new Error("Public model catalogue returned HTTP "+response.status);
     const payload = await response.json();
+    const found = Array.isArray(payload.results) ? payload.results : Array.isArray(payload.result?.results) ? payload.result.results : [];
     const results = [];
-    for (const item of (Array.isArray(payload.results)?payload.results:[]).slice(0,24)) {
-      if (!item || item.type !== "model" || item.downloadable !== true || item.price?.free !== true) continue;
+    for (const item of found.slice(0,24)) {
+      if (!item || (item.type && item.type !== "model") || item.downloadable !== true) continue;
+      const formats = Array.isArray(item.formats) ? item.formats.map(x=>String(x).toLowerCase()) : [];
+      if (!formats.includes("glb")) continue;
       const license = item.license || {};
       const licenseName = String(license.name || "").trim();
       const licenseKey = licenseName.toLowerCase().replace(/[\s_]+/g,"-");
@@ -596,18 +599,11 @@ async function searchPublicModels(request) {
       if (license.commercialUse === false || (licenseKey.includes("cc-by") && license.commercialUse !== true)) continue;
       const id = String(item.id || "");
       if (!id || id.length > 180) continue;
-      try {
-        const detailResponse = await fetch("https://3d.shep.bot/v1/assets/"+encodeURIComponent(id), {headers:{"accept":"application/json","user-agent":"CornerBotAI/1.0"}});
-        if (!detailResponse.ok) continue;
-        const detail = await detailResponse.json();
-        const files = Array.isArray(detail.files)?detail.files:[];
-        if (!files.some(file => file && String(file.format).toLowerCase()==="glb" && !file.requiresAuth)) continue;
-        const downloadUrl = "https://3d.shep.bot/v1/assets/"+encodeURIComponent(id)+"/download?format=glb";
-        results.push({id,title:String(detail.title||item.title||id).slice(0,180),source:"3D Asset Server / "+String(detail.provider||item.provider||"Public library").slice(0,100),license:licenseName+(license.attributionRequired?" (attribution required)":""),author:String(detail.author||item.author||"").slice(0,120),description:String(detail.description||item.description||"").slice(0,500),assetPage:String(detail.url||item.url||"https://3d.shep.bot/search"),downloadUrl,previewUrl:downloadUrl,matchScore:Number(item.score||0)});
-      } catch (e) { console.warn("Skipping model search result",id,String(e)); }
-      if (results.length>=12) break;
+      const downloadUrl = "https://3d.shep.bot/v1/assets/"+encodeURIComponent(id)+"/download?format=glb";
+      results.push({id,title:String(item.title||id).slice(0,180),source:"3D Asset Server / "+String(item.provider||"Public library").slice(0,100),license:licenseName+(license.attributionRequired?" (attribution required)":""),attribution:license.attributionRequired?String(item.author||"Attribution required"):String(item.author||""),author:String(item.author||"").slice(0,120),description:String(item.description||"").slice(0,500),assetPage:String(item.url||"https://3d.shep.bot/search"),thumbnailUrl:String(item.thumbnailUrl||""),downloadUrl,previewUrl:downloadUrl,matchScore:Number(item.score||0)});
+      if (results.length>=16) break;
     }
-    return json({query,results});
+    return json({query,results,providers:Array.isArray(payload.providers)?payload.providers:[]});
   } catch (error) {
     return json({error:{message:"Model search failed: "+String(error.message||error).slice(0,240)}},502);
   }
