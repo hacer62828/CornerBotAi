@@ -396,7 +396,7 @@ async function dispatchBlenderRender(env, jobId) {
   if(!dispatch.ok){let detail="";try{const payload=await dispatch.json();detail=typeof payload.message==="string"?payload.message:JSON.stringify(payload);}catch{detail=(await dispatch.text()).slice(0,500);}throw new Error("GitHub Actions rejected workflow dispatch (HTTP "+dispatch.status+"): "+detail.slice(0,350));}
 }
 async function createBlenderJob(request, env, executionCtx) {
-  if (!env.BLENDER_KV || !env.GITHUB_TOKEN || !env.BLENDER_PLANNING) return json({error:{message:"Blender cloud runner or background workflow is not configured"}},503);
+  if (!env.BLENDER_KV || !env.GITHUB_TOKEN || !executionCtx?.exports?.BlenderPlanningWorkflow) return json({error:{message:"Blender cloud runner or background workflow is not configured"}},503);
   let body;try{body=await request.json();}catch{return json({error:{message:"Request body must be valid JSON"}},400);}
   const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
   if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:{message:"prompt must contain 1 to 1600 characters"}},400);
@@ -406,7 +406,7 @@ async function createBlenderJob(request, env, executionCtx) {
   const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,palette,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   await writeJob(env,job);
   try {
-    await env.BLENDER_PLANNING.create({id:jobId,params:{jobId}});
+    await executionCtx.exports.BlenderPlanningWorkflow.create({id:jobId,params:{jobId}});
   } catch(error) {
     const detail=String(error?.message||error||"Could not start background planning").replace(/Bearer\\s+\\S+/gi,"Bearer [redacted]").slice(0,500);
     await writeJob(env,{...job,status:"failed",error:detail,updatedAt:new Date().toISOString()});
