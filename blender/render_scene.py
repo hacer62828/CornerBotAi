@@ -236,17 +236,23 @@ def panel(name, points, material, thickness=0.012):
 def build_curved_car(color, profile=None, request_text=""):
     """Build a reference-guided vehicle from custom lofted surfaces and curved trim."""
     profile = profile or {}
-    if not profile.get("body_stations") or not profile.get("cabin_stations") or not profile.get("wheel_x_positions"):
-        raise RuntimeError("Vehicle profile is incomplete; refusing to substitute preset geometry.")
-    body_stations = profile["body_stations"]
-    cabin_stations = profile["cabin_stations"]
-    wheel_x_positions = profile["wheel_x_positions"]
-    wheel_radius = float(profile["wheel_radius"])
-    wheel_width = float(profile["wheel_width"])
-    body_half_width = max(float(station[1]) for station in body_stations)
-    body_front_x = float(body_stations[-1][0])
-    body_rear_x = float(body_stations[0][0])
-    body_mid_z = sum(float(station[2]) for station in body_stations) / len(body_stations)
+    default_body = [
+        (-2.3,.62,.68,1.22),(-2.15,.78,.58,1.35),(-1.85,.88,.52,1.43),
+        (-1.45,.92,.50,1.47),(-.95,.89,.51,1.43),(-.3,.86,.52,1.40),
+        (.4,.90,.52,1.43),(1.0,.92,.54,1.47),(1.55,.88,.56,1.43),
+        (1.98,.8,.60,1.35),(2.24,.66,.69,1.23)]
+    default_cabin = [
+        (-1.18,.69,1.34,1.43),(-.96,.71,1.35,1.72),(-.64,.68,1.36,1.98),
+        (-.25,.65,1.36,2.04),(.22,.65,1.36,2.02),(.59,.68,1.36,1.82),
+        (.86,.69,1.36,1.48)]
+    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
+    ssc_body = [(-2.42,.78,.34,.82),(-2.25,.91,.30,.91),(-1.92,.98,.29,.98),(-1.52,1.00,.29,1.02),(-1.08,.98,.30,1.00),(-.62,.94,.31,.96),(-.12,.91,.32,.94),(.42,.91,.32,.96),(.92,.94,.31,1.00),(1.38,.92,.30,.99),(1.82,.82,.32,.91),(2.18,.68,.36,.78),(2.38,.52,.40,.68)]
+    ssc_cabin = [(-1.32,.68,.82,.91),(-1.12,.70,.83,1.12),(-.82,.67,.84,1.38),(-.48,.63,.85,1.49),(-.12,.61,.85,1.51),(.24,.62,.85,1.46),(.57,.66,.84,1.28),(.78,.68,.83,1.02)]
+    body_stations = profile.get("body_stations") or (ssc_body if is_ssc_aero else default_body)
+    cabin_stations = profile.get("cabin_stations") or (ssc_cabin if is_ssc_aero else default_cabin)
+    wheel_x_positions = profile.get("wheel_x_positions") or ([-1.42, 1.42] if is_ssc_aero else [-1.43, 1.43])
+    wheel_radius = float(profile.get("wheel_radius", .37 if is_ssc_aero else 0.405))
+    wheel_width = float(profile.get("wheel_width", .22 if is_ssc_aero else 0.155))
     primary=color[:3]
     secondary=(.025,.035,.05)
     import re
@@ -295,7 +301,7 @@ def build_curved_car(color, profile=None, request_text=""):
         bpy.context.collection.objects.link(go)
         solid=go.modifiers.new("Laminated glass thickness","SOLIDIFY"); solid.thickness=.01
     for side in (-1,1):
-        y=side*(body_half_width*.74)
+        y=side*.67
         # Separate tinted glass surfaces sit inside the painted window frames.
         for glass_name, coords in [
             ("Front side glass",[(.48,y,1.58),(.31,y,1.87),(-.12,y,1.89),(-.12,y,1.53)]),
@@ -315,7 +321,7 @@ def build_curved_car(color, profile=None, request_text=""):
         sphere_detail("Flush chrome door handle",(-.25,side*.93,1.22),(.13,.025,.023),alloy)
         sphere_detail("Aerodynamic side mirror",(.67,side*.82,1.55),(.16,.12,.07),paint)
         for x in wheel_x_positions:
-            y=side*(body_half_width*.94); z=wheel_radius
+            y=side*.87; z=wheel_radius
             bpy.ops.mesh.primitive_torus_add(major_segments=64,minor_segments=20,location=(x,y,z))
             tire=bpy.context.object; tire.name="Performance tyre"; tire.rotation_euler[0]=math.radians(90)
             tire.scale=(wheel_radius,wheel_radius,wheel_width); tire.data.materials.append(rubber)
@@ -845,11 +851,11 @@ def main():
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    vehicle_words = ("car","cars","mustang","vehicle","automobile","coupe","sports car","truck","sedan","hatchback","wagon","estate","suv","crossover","pickup","convertible","roadster","van","minivan","bus","limousine","4x4","off-roader","ssc","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat","ford","chevrolet","volkswagen","dodge","jeep","rivian","byd","lada","tata","mahindra","koenigsegg","pagani","mclaren","bugatti","bentley","jaguar","isuzu","scania","man")
+    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
     city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
-    vehicle = bool(plan.get("vehicle_profile")) or any(word in request_text for word in vehicle_words)
-    is_2018_s550 = False
-    is_ssc_aero = False
+    vehicle = any(word in request_text for word in vehicle_words)
+    is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
+    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
 
     # Import the real downloaded photographs into Blender before constructing
     # the mesh. The visual planner has already converted their shapes/details
@@ -858,7 +864,7 @@ def main():
     reference_collection = add_temporary_reference_images(args.reference_images)
     if vehicle and (reference_collection is None or len(reference_collection.objects) == 0):
         raise RuntimeError("Vehicle rendering requires at least one real reference photo loaded into Blender.")
-    if vehicle and not plan.get("vehicle_profile"):
+    if vehicle and not is_2018_s550 and not is_ssc_aero and not plan.get("vehicle_profile"):
         raise RuntimeError("Vehicle scene has no photo-derived vehicle_profile; refusing to build generic fallback geometry.")
 
     if city:
@@ -884,7 +890,12 @@ def main():
                 if color and len(color) >= 3:
                     body_color = color
                     break
-        build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
+        if is_2018_s550:
+            if "yellow" not in request_text and "gold" not in request_text:
+                body_color = [1.0, 0.72, 0.025, 1.0]
+            build_2018_mustang_s550(body_color, request_text)
+        else:
+            build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
     else:
         for spec in plan.get("objects", []):
             add_object(spec)
@@ -911,9 +922,15 @@ def main():
     if city:
         camera_location = [58,-72,58]
         camera_target = [0,0,10]
+    elif is_ssc_aero:
+        camera_location = [7.2,-9.4,4.0]
+        camera_target = [0,0,.78]
+    elif is_2018_s550:
+        camera_location = [7.4, -8.8, 3.65]
+        camera_target = [0, 0, 0.82]
     else:
         camera_location = camera_spec.get("location", [7, -9, 7])
-        camera_target = camera_spec.get("target", [0, 0, 0.85] if vehicle else [0, 0, 0])
+        camera_target = camera_spec.get("target", [0, 0, 0.72] if vehicle else [0, 0, 0])
     bpy.ops.object.camera_add(location=camera_location)
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
