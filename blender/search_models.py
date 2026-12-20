@@ -238,7 +238,7 @@ def search_3d_asset_server(query, category):
             continue
         license_info=item.get("license") or {}
         license_name=str(license_info.get("name","")).strip()
-        license_key=license_name.lower().replace(" ","").replace("_","-")
+        license_key=re.sub(r"[\s_]+","-",license_name.lower())
         cc0=license_key.startswith("cc0")
         cc_by=("cc-by" in license_key or "creativecommonsattribution" in license_key)
         if not (cc0 or cc_by) or license_info.get("commercialUse") is False:
@@ -270,7 +270,7 @@ def search_3d_asset_server(query, category):
             continue
         license_info=detail.get("license") or item.get("license") or {}
         license_name=str(license_info.get("name","")).strip()
-        license_key=license_name.lower().replace(" ","").replace("_","-")
+        license_key=re.sub(r"[\s_]+","-",license_name.lower())
         cc0=license_key.startswith("cc0")
         cc_by=("cc-by" in license_key or "creativecommonsattribution" in license_key)
         if not (cc0 or cc_by) or license_info.get("commercialUse") is False:
