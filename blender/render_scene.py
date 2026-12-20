@@ -22,15 +22,15 @@ def arguments():
     return parser.parse_args(values)
 
 
-def add_temporary_reference_images(manifest_path):
-    """Load downloaded photos into Blender as viewport-only modeling guides."""
+def add_reference_images(manifest_path):
+    """Load real reference photos into Blender as persistent viewport guides."""
     if not manifest_path:
         return None
     manifest = Path(manifest_path)
     if not manifest.is_file():
         raise RuntimeError("Reference image manifest is missing")
     entries = json.loads(manifest.read_text(encoding="utf-8"))
-    collection = bpy.data.collections.new("TEMPORARY MODELING PHOTOS")
+    collection = bpy.data.collections.new("REAL-WORLD PHOTO REFERENCES")
     bpy.context.scene.collection.children.link(collection)
     loaded = 0
     for index, entry in enumerate(entries[:8]):
@@ -41,7 +41,7 @@ def add_temporary_reference_images(manifest_path):
         title = str(entry.get("title", "Photo reference"))[:48]
         label = title.lower()
         # Place the images around the vehicle in the modeling viewport.
-        # They are not renderable and are deleted before the final project is saved.
+        # They remain in the editable .blend as viewport guides, but never render or export.
         if "interior" in label or "dashboard" in label or "cockpit" in label:
             location, rotation = (0.0, 2.8, 2.0), (math.radians(90), 0.0, 0.0)
         elif "rear" in label or "back" in label:
@@ -81,9 +81,12 @@ def remove_temporary_reference_images(collection):
     print("Removed temporary photo guides; no reference images remain in the final scene.")
 
 
-def make_material(spec):
+def make_material(spec, palette=None):
     material_spec = spec.get("material", {})
     color = material_spec.get("color", [0.35, 0.48, 0.7, 1.0])
+    role = material_spec.get("role")
+    if palette and role in palette and palette[role] is not None:
+        color = palette[role]
     name = str(material_spec.get("name", "Corner Bot material"))[:64]
     material = bpy.data.materials.new(name=name)
     material.diffuse_color = tuple(color)
@@ -96,7 +99,7 @@ def make_material(spec):
     return material
 
 
-def add_object(spec):
+def add_object(spec, palette=None):
     kind = spec["type"]
     location = spec["location"]
     rotation = [math.radians(value) for value in spec["rotation_degrees"]]
@@ -144,6 +147,8 @@ def add_object(spec):
 
     obj = bpy.context.object if kind not in {"mesh", "curve"} else obj
     obj.name = name
+    role = (spec.get("material") or {}).get("role")
+    if role in {"primary","secondary","tertiary"}: obj["cornerbot_color_role"] = role
     obj.rotation_euler = rotation
     # Normalize scale again at the renderer boundary. Old queued jobs and
     # plans created before the Worker-side repair can still reach this script.
@@ -162,7 +167,7 @@ def add_object(spec):
             value = 1.0
         safe_scale.append(max(0.01, min(100.0, abs(value))))
     obj.scale = safe_scale
-    obj.data.materials.append(make_material(spec))
+    obj.data.materials.append(make_material(spec, palette))
 
     if float(spec.get("bevel", 0)) > 0 and obj.type == "MESH":
         modifier = obj.modifiers.new(name="Soft edges", type="BEVEL")
@@ -253,7 +258,7 @@ def panel(name, points, material, thickness=0.012):
     return obj
 
 
-def build_curved_car(color, profile=None, request_text=""):
+def build_curved_car(color, profile=None, request_text="", palette=None):
     """Build a reference-guided vehicle from custom lofted surfaces and curved trim."""
     profile = profile or {}
     default_body = [
@@ -274,7 +279,7 @@ def build_curved_car(color, profile=None, request_text=""):
     wheel_radius = float(profile.get("wheel_radius", .37 if is_ssc_aero else 0.405))
     wheel_width = float(profile.get("wheel_width", .22 if is_ssc_aero else 0.155))
     primary=color[:3]
-    secondary=(.025,.035,.05)
+    secondary=tuple((palette or {}).get("secondary")[:3]) if (palette or {}).get("secondary") else (.025,.035,.05)
     import re
     color_names={"red":(.72,.018,.012),"blue":(.025,.12,.72),"black":(.018,.022,.028),"white":(.88,.9,.92),"yellow":(1.0,.62,.015),"green":(.025,.34,.07),"orange":(.95,.22,.025),"purple":(.28,.06,.55),"silver":(.55,.58,.62),"gold":(.72,.48,.08)}
     match=re.search(r"secondary\s+(?:color\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
@@ -881,7 +886,7 @@ def main():
     # the mesh. The visual planner has already converted their shapes/details
     # into the vehicle_profile and scene plan; Blender's modeling script uses
     # that data to build editable geometry, not image planes.
-    reference_collection = add_temporary_reference_images(args.reference_images)
+    reference_collection = add_reference_images(args.reference_images)
     if vehicle and (reference_collection is None or len(reference_collection.objects) == 0):
         raise RuntimeError("Vehicle rendering requires at least one real reference photo loaded into Blender.")
     if vehicle and not is_2018_s550 and not is_ssc_aero and not plan.get("vehicle_profile"):
@@ -890,7 +895,7 @@ def main():
     if city:
         build_city(request_text)
     elif vehicle:
-        body_color = [0.82, 0.035, 0.018, 1.0]
+        body_color = plan.get("palette", {}).get("primary") or [0.82, 0.035, 0.018, 1.0]
         if "yellow" in request_text or "gold" in request_text:
             body_color = [1.0, 0.62, 0.015, 1.0]
         elif "blue" in request_text:
@@ -915,14 +920,14 @@ def main():
                 body_color = [1.0, 0.72, 0.025, 1.0]
             build_2018_mustang_s550(body_color, request_text)
         else:
-            build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
+            build_curved_car(body_color, plan.get("vehicle_profile"), request_text, plan.get("palette"))
     else:
         for spec in plan.get("objects", []):
-            add_object(spec)
+            add_object(spec, plan.get("palette"))
 
     # Reference photos are temporary viewport guides only. Delete them before
     # camera setup, render, save and GLB export so the project contains geometry.
-    remove_temporary_reference_images(reference_collection)
+    # Keep reference images in the editable .blend. They are viewport-only and excluded from GLB.
 
     floor = None
     if plan.get("ground", True):
