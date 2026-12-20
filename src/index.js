@@ -112,6 +112,12 @@ function validateScene(plan, allowEmptyObjects = false) {
       }
     }
     const mat = item.material || {};
+    const roleName = item.name.toLowerCase();
+    if (!["primary", "secondary", "tertiary"].includes(mat.role)) {
+      mat.role = /body|shell|main|housing|frame|roof|cabinet|case/.test(roleName) ? "primary"
+        : /trim|button|handle|lens|badge|accent|small|detail|indicator/.test(roleName) ? "tertiary" : "secondary";
+    }
+    item.material = mat;
     if (!Array.isArray(mat.color) || mat.color.length !== 4 ||
         !mat.color.every(n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1)) {
       throw new Error("Invalid material color");
