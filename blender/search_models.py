@@ -39,6 +39,11 @@ def score_asset(query, item):
     matched=[t for t in q if t in found]
     # Score the actual model identity terms, not filler or year tokens.
     return len(matched)/len(q)
+RESTRICTED_ASSET_TERMS={"weapon","weapons","firearm","firearms","gun","guns","rifle","pistol","ammunition","ammo","knife","knives","sword","swords","taser","pepper","spray","explosive","explosives","drug","drugs","cannabis","marijuana","cocaine","heroin","meth","alcohol","beer","wine","liquor","vape","vaping","cigarette","cigarettes","gambling","casino","betting"}
+def is_restricted_asset(item):
+    text_blob=searchable_text(item).lower()
+    return bool(set(re.findall(r"[a-z]+",text_blob)) & RESTRICTED_ASSET_TERMS)
+
 def category_for(query):
     q=set(tokens(query))
     for category, terms in CATEGORY_TERMS.items():
@@ -120,6 +125,7 @@ def search_3dassets(query, category):
         if isinstance(detail,dict) and isinstance(detail.get("data"),dict):
             detail=detail["data"]
         merged={**item,**(detail if isinstance(detail,dict) else {})}
+        if is_restricted_asset(merged): continue
         license_info=merged.get("license",{})
         license_text=json.dumps(license_info).lower()
         # 3DAssets.dev documents every published asset as CC0 1.0. Keep this
@@ -142,6 +148,7 @@ def search_polyhaven(query):
     for slug,meta in items:
         if not isinstance(meta,dict): continue
         merged={"slug":slug,**meta}
+        if is_restricted_asset(merged): continue
         score=score_asset(query,merged)
         if score<0.5: continue
         try:
@@ -167,9 +174,7 @@ def search_mint(query):
     catalog=get_json("https://raw.githubusercontent.com/mintdotgg/free-3d-models/main/catalog.json")
     candidates=[]
     for item in catalog if isinstance(catalog,list) else []:
-        if not isinstance(item,dict): continue
-        item_category=str(item.get("category","")).lower()
-        if any(term in item_category for term in ("weapon","firearm","knife","self-defense")): continue
+        if not isinstance(item,dict) or is_restricted_asset(item): continue
         score=score_asset(query,item)
         if score < 0.5: continue
         url=item.get("glbUrl")
@@ -230,6 +235,7 @@ def search_open_source_registry(query, category):
             if not isinstance(file_url,str) or not file_url.startswith("https://raw.githubusercontent.com/"): continue
             if str(project.get("license","")).strip().lower() not in ("cc0","cc0 1.0","cc0-1.0","cc0 1.0 universal"): continue
             searchable={**item,"project":project.get("name"),"project_description":project.get("description")}
+            if is_restricted_asset(searchable): continue
             score=score_asset(query,searchable)
             if score < 0.5: continue
             candidates.append((score,{"source":"Open Source 3D Asset Registry","title":item.get("name") or item.get("id"),
