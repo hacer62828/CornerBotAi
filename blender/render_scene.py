@@ -912,8 +912,8 @@ def main():
     camera_spec = plan.get("camera", {})
     is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
     if plan.get("photo_collection"):
-        camera_location = [0,-20,4.2]
-        camera_target = [0,0,4.0]
+        camera_location = [0,-24,4.15]
+        camera_target = [0,0,4.15]
     elif city:
         camera_location = [58,-72,58]
         camera_target = [0,0,10]
@@ -933,6 +933,9 @@ def main():
     camera.name = "Corner Bot camera"
     camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
     camera.data.lens = 38 if plan.get("photo_collection") else (54 if (is_2018_s550 or is_ssc_aero) else 48)
+    if plan.get("photo_collection"):
+        camera.data.type = "ORTHO"
+        camera.data.ortho_scale = 14.5
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
@@ -946,7 +949,10 @@ def main():
     scene.cycles.use_denoising = True
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.025
-    if not plan.get("photo_collection"):
+    if plan.get("photo_collection"):
+        scene.render.resolution_x = 1200
+        scene.render.resolution_y = 900
+    else:
         scene.render.resolution_x = 1024
         scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
