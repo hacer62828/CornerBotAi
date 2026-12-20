@@ -191,55 +191,71 @@ async function findCommonsReferences(prompt) {
 }
 
 async function findCommonsPhotoCollection(prompt) {
-  const clean = prompt.replace(/\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\b/gi, " ").replace(/\s+/g," ").trim() || prompt;
-  const terms = clean.replace(/\b(19|20)\d{2}\b/g,"").trim();
-  const base = terms || clean;
-  const normalized = base.replace(/\bTT\b/gi,"").replace(/\bSSC\b/gi,"").replace(/\s+/g," ").trim();
-  const variants = [...new Set([base, normalized, base.replace(/\bTT\b/gi,"").trim(), base.replace(/\bSSC\b/gi,"").trim(), "SSC Aero", "SSC Ultimate Aero", "Ultimate Aero"].filter(Boolean))];
+  const clean = prompt
+    .replace(/\\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\\b/gi, " ")
+    .replace(/\\s+/g, " ").trim();
+  const model = clean || prompt.trim();
+  const modelTokens = [...new Set(model.toLowerCase().match(/[a-z0-9]+/g) || [])]
+    .filter(token => !["car","vehicle","automobile","photo","picture","image"].includes(token));
   const views = [
-    {view:"Exterior · front",kind:"exterior",suffix:"front"},
-    {view:"Exterior · side",kind:"exterior",suffix:"side"},
-    {view:"Exterior · rear",kind:"exterior",suffix:"rear"},
-    {view:"Interior · overview",kind:"interior",suffix:"interior"},
-    {view:"Interior · dashboard",kind:"interior",suffix:"dashboard"},
-    {view:"Interior · cabin",kind:"interior",suffix:"cockpit"}
+    {view:"Exterior · front",kind:"exterior",query:"front view"},
+    {view:"Exterior · side",kind:"exterior",query:"side view"},
+    {view:"Exterior · rear",kind:"exterior",query:"rear view"},
+    {view:"Interior · overview",kind:"interior",query:"interior"},
+    {view:"Interior · dashboard",kind:"interior",query:"dashboard"},
+    {view:"Interior · cabin",kind:"interior",query:"cockpit"}
   ];
-  const found=[],seen=new Set();
+  const found=[], seen=new Set();
   const allowedLicense = value => {
     const license=String(value||"").replace(/<[^>]*>/g,"").trim().toLowerCase();
-    if(!license) return false;
-    return !/(all rights reserved|fair use|non-free|copyrighted|unknown|no license|not specified)/i.test(license);
+    return !!license && !/(all rights reserved|fair use|non-free|copyrighted|unknown|no license|not specified)/i.test(license);
   };
+  const junk = /\\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement|ad)\\b/i;
+  const interiorWords = /\\b(interior|inside|dashboard|cockpit|cabin|seat|steering|instrument panel|driver|console)\\b/i;
   for (const item of views) {
-    const queries = [...new Set([...variants.map(v=>v+" "+item.suffix), ...variants])];
-    for (const query of queries) {
-      try {
-        const url=new URL("https://commons.wikimedia.org/w/api.php");
-        url.search=new URLSearchParams({action:"query",generator:"search",gsrsearch:query,gsrnamespace:"6",gsrlimit:"30",prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"1400",format:"json",origin:"*"}).toString();
-        const response=await fetch(url,{headers:{"User-Agent":"CornerBotAI/1.0 (photo collection; https://github.com/hacer62828/CornerBotAi)"}});
-        if(!response.ok) { console.warn("Commons returned",response.status,"for",query); continue; }
-        const data=await response.json();
-        const pages=Object.values(data.query?.pages||{}).sort((a,b)=>(a.index??999)-(b.index??999));
-        for(const page of pages) {
-          const info=page.imageinfo?.[0], title=page.title||"";
-          if(!(info?.thumburl||info?.url)||seen.has(title))continue;
-          const meta=info.extmetadata||{};
-          const license=String(meta.LicenseShortName?.value||"").replace(/<[^>]*>/g,"").trim();
-          if(!allowedLicense(license))continue;
-          const mime=info.mime||info.thumbmime||"image/jpeg";
-          if(!mime.startsWith("image/"))continue;
-          const description=String(meta.ImageDescription?.value||meta.ObjectName?.value||"").replace(/<[^>]*>/g," ").toLowerCase();
-          const lower=(title+" "+description).toLowerCase();
-          const isInterior=/interior|inside|dashboard|cockpit|cabin|seat|steering|instrument panel|driver/.test(lower);
-          if(item.kind==="interior"&&!isInterior)continue;
-          if(item.kind==="exterior"&&isInterior)continue;
-          seen.add(title);
-          found.push({title:title.replace(/^File:/,""),imageUrl:info.thumburl||info.url,pageUrl:info.descriptionurl||("https://commons.wikimedia.org/wiki/"+encodeURIComponent(title.replace(/ /g,"_"))),view:item.view,license:license.slice(0,100),author:String(meta.Artist?.value||"Unknown").replace(/<[^>]*>/g,"").slice(0,160)});
-          break;
-        }
-        if(found.some(x=>x.view===item.view))break;
-      } catch(error) { console.warn("Commons search failed",query,String(error)); }
-    }
+    const query = '"' + model + '" ' + item.query;
+    try {
+      const url=new URL("https://commons.wikimedia.org/w/api.php");
+      url.search=new URLSearchParams({
+        action:"query",generator:"search",gsrsearch:query,gsrnamespace:"6",gsrlimit:"50",
+        prop:"imageinfo",iiprop:"url|extmetadata|size|mime",iiurlwidth:"1600",
+        format:"json",origin:"*"
+      }).toString();
+      const response=await fetch(url,{headers:{"User-Agent":"CornerBotAI/1.0 (photo collection; https://github.com/hacer62828/CornerBotAi)"}});
+      if(!response.ok) continue;
+      const data=await response.json();
+      const pages=Object.values(data.query?.pages||{}).sort((a,b)=>(a.index??999)-(b.index??999));
+      const candidates=[];
+      for(const page of pages) {
+        const info=page.imageinfo?.[0], title=page.title||"";
+        if(!info?.thumburl || seen.has(title) || !String(info.mime||"").startsWith("image/")) continue;
+        if((info.width||0)<500 || (info.height||0)<300) continue;
+        const meta=info.extmetadata||{};
+        const license=String(meta.LicenseShortName?.value||"").replace(/<[^>]*>/g,"").trim();
+        if(!allowedLicense(license)) continue;
+        const description=String(meta.ImageDescription?.value||meta.ObjectName?.value||"").replace(/<[^>]*>/g," ").toLowerCase();
+        const lower=(title+" "+description).toLowerCase();
+        if(junk.test(lower)) continue;
+        const isInterior=interiorWords.test(lower);
+        if(item.kind==="interior"&&!isInterior) continue;
+        if(item.kind==="exterior"&&isInterior) continue;
+        const matched=modelTokens.filter(token=>lower.includes(token)).length;
+        if(matched < Math.min(2,modelTokens.length)) continue;
+        const score=matched*10 + (info.width>=1000?3:0) + (info.height>=600?2:0) + (isInterior?2:0);
+        candidates.push({score,title,info,license,author:String(meta.Artist?.value||"Unknown").replace(/<[^>]*>/g,"").slice(0,160)});
+      }
+      candidates.sort((a,b)=>b.score-a.score);
+      const chosen=candidates[0];
+      if(chosen) {
+        const {info,title,license,author}=chosen;
+        seen.add(title);
+        found.push({
+          title:title.replace(/^File:/,""),imageUrl:info.thumburl,
+          pageUrl:info.descriptionurl||("https://commons.wikimedia.org/wiki/"+encodeURIComponent(title.replace(/ /g,"_"))),
+          view:item.view,license:license.slice(0,100),author
+        });
+      }
+    } catch(error) { console.warn("Commons photo search failed",query,String(error)); }
   }
   return found;
 }
