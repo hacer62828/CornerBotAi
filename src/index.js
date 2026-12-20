@@ -163,7 +163,7 @@ async function findCommonsReferences(prompt) {
   // "yellow Ford Mustang" and often returns no usable source image.
   const query = prompt.replace(/\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\b/gi, " ")
     .replace(/\s+/g, " ").trim() || prompt;
-  const searches = [query + " front view", query + " side view", query + " rear view", query + " interior", query, query + " car"];
+  const searches = [query, query + " car", query + " front", query + " side", query + " rear", query + " interior"];
   const found = [];
   const seen = new Set();
   const junk = /\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\b/i;
@@ -192,8 +192,10 @@ async function findCommonsReferences(prompt) {
         const description = String(meta.ImageDescription?.value || meta.ObjectName?.value || "").replace(/<[^>]*>/g, " ").toLowerCase();
         const lower = (page.title + " " + description).toLowerCase();
         if (junk.test(lower)) continue;
+        // Wikimedia's full-text search already ranks results for the query.
+        // Do not discard a valid photo just because its file title/metadata
+        // omits the model name (common for event and photographer filenames).
         const matches = tokens.filter(token => lower.includes(token)).length;
-        if (tokens.length && matches === 0) continue;
         const score = matches * 10 + (info.width >= 1200 ? 3 : 0) + (info.height >= 700 ? 2 : 0);
         candidates.push({ score, page, info, meta, license });
       }
