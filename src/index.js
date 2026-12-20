@@ -367,7 +367,11 @@ async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=
     });
     plan = validateScene(parseSceneJson(retry), true);
   }
-  if (isVehicleRequest && !plan.vehicle_profile) {
+  // The SSC Ultimate Aero has a dedicated reference-guided Blender builder
+  // with its own station geometry. Do not make the vision model invent a
+  // duplicate profile for this known vehicle when its JSON response is weak.
+  const hasDedicatedSscBuilder = /\\bssc\\b/i.test(prompt) && /\\b(ultimate\\s+aero|aero\\s+tt)\\b/i.test(prompt);
+  if (isVehicleRequest && !plan.vehicle_profile && !hasDedicatedSscBuilder) {
     throw new Error("The visual planner could not derive valid vehicle geometry from the reference photos.");
   }
   plan.request = prompt;
