@@ -640,13 +640,14 @@ async function projectAsset(request, env, projectId, asset) {
   if (!validProjectId(projectId)) return json({ error: { message: "Invalid project ID" } }, 400);
   const isPreview = asset === "preview";
   const isGltf = asset === "gltf";
-  const key = "projects/" + projectId + (isPreview ? "/preview.png" : isGltf ? "/model.glb" : "/project.blend");
+  const isBlend = asset === "blend";
+  const key = "projects/" + projectId + (isPreview ? "/preview.png" : isGltf ? "/model.glb" : isBlend ? "/project.blend.gz" : "/project.blend");
   const bytes = await env.BLENDER_KV.get(key, "arrayBuffer");
   if (!bytes) return json({ error: { message: "Project file not found" } }, 404);
   const headers = new Headers(corsHeaders);
   headers.set("content-type", isPreview ? "image/png" : isGltf ? "model/gltf-binary" : "application/octet-stream");
   headers.set("cache-control", "private, max-age=60");
-  if (asset === "blend") headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"');
+  if (isBlend) { headers.set("content-encoding", "gzip"); headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"'); }
   return new Response(bytes, { headers });
 }
 async function internalScene(request, env, jobId) {
@@ -665,13 +666,15 @@ async function internalResult(request, env, jobId) {
   const uploadType = request.headers.get("content-type") || "";
   if (uploadType.includes("application/octet-stream")) {
     const asset = request.headers.get("x-cornerbot-asset") || "";
-    const limits = { preview: MAX_PNG_BYTES, blend: MAX_BLEND_BYTES, glb: MAX_GLTF_BYTES };
+    const limits = { preview: MAX_PNG_BYTES, "blend-gzip": MAX_BLEND_BYTES, glb: MAX_GLTF_BYTES };
     if (!Object.prototype.hasOwnProperty.call(limits, asset)) return json({ error: { message: "Unknown Blender asset upload" } }, 400);
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (!bytes.length || bytes.length > limits[asset]) return json({ error: { message: "Blender " + asset + " file exceeds its upload limit" } }, 413);
     if (asset === "preview" && !(bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)) return json({ error: { message: "Preview upload is not a PNG" } }, 400);
     if (asset === "glb" && String.fromCharCode(...bytes.slice(0, 4)) !== "glTF") return json({ error: { message: "3D preview upload is not a valid GLB" } }, 400);
-    await env.BLENDER_KV.put("uploads/" + jobId + "/" + asset, bytes);
+    if (asset === "blend-gzip" && !(bytes[0] === 31 && bytes[1] === 139)) return json({ error: { message: "Compressed Blender project is not valid gzip data" } }, 400);
+    const storageAsset = asset === "blend-gzip" ? "blend" : asset;
+    await env.BLENDER_KV.put("uploads/" + jobId + "/" + storageAsset, bytes);
     return json({ ok: true, asset, bytes: bytes.length });
   }
   let body;
@@ -700,7 +703,7 @@ async function internalResult(request, env, jobId) {
     const prefix = "projects/" + job.projectId + "/";
     await Promise.all([
       env.BLENDER_KV.put(prefix + "preview.png", png, { expirationTtl: 60 * 60 * 24 * 30 }),
-      env.BLENDER_KV.put(prefix + "project.blend", blend, { expirationTtl: 60 * 60 * 24 * 30 }),
+      env.BLENDER_KV.put(prefix + "project.blend.gz", blend, { expirationTtl: 60 * 60 * 24 * 30 }),
       env.BLENDER_KV.put(prefix + "model.glb", gltf, { expirationTtl: 60 * 60 * 24 * 30 }),
       env.BLENDER_KV.put(prefix + "scene.json", scene, { expirationTtl: 60 * 60 * 24 * 30 })
     ]);
