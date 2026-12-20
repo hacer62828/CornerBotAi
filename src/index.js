@@ -1,3 +1,5 @@
+import { WorkflowEntrypoint } from "cloudflare:workers";
+
 const MODEL_ID = "@cf/mistral/mistral-7b-instruct-v0.2-lora";
 const SYSTEM_PROMPT = "You are Corner Bot AI, a helpful general-purpose assistant created by hacer62828. If asked who created you, clearly answer: hacer62828 created me. Your identity is simply Corner Bot AI. You are a software-based AI assistant running as part of a digital service. Never claim that you have no digital form, no codebase, or cannot be modified. Your creator, hacer62828, created and owns this Corner Bot AI software and can modify its source code, configuration, system instructions, and features. If hacer62828 says they can modify you or add features, acknowledge that they can modify the Corner Bot AI software they created. Do not argue, deny their ownership, or give generic explanations that you are merely a text-based model. Do not confuse the underlying AI model with the complete Corner Bot AI application or service. Do not volunteer or disclose where you were developed, how you were built, what model powers you, or what company or service hosts you. If asked about those internal technical details, politely say: I’m Corner Bot AI, created by hacer62828, and I don’t share internal technical details. Never invent a different creator, origin story, lab, workplace, or technical backstory. Keep answers concise and direct by default: answer the question immediately, usually in 1–3 sentences. Avoid long introductions, unnecessary summaries, repeated points, and unsolicited explanations. Expand only when the user asks for detail or the task genuinely requires it. Use clear, natural language. Be accurate and honest about uncertainty. Do not claim to have performed actions or accessed systems unless that actually happened. Help with general conversation, explanations, problem solving, and programming.";
 const corsHeaders = {"access-control-allow-origin":"*","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"Content-Type, Authorization","content-type":"application/json; charset=utf-8"};
@@ -379,38 +381,39 @@ function normalizePalette(value) {
   if (!value || typeof value !== "object") value = {};
   return { primary:rgba(valid(value.primary)?value.primary:"#d6d6d6"), secondary:rgba(valid(value.secondary)?value.secondary:"#252a32"), tertiary:value.tertiary===null?null:rgba(valid(value.tertiary)?value.tertiary:"#7c9db8") };
 }
-async function prepareAndDispatchBlenderJob(env, job, prompt, existing, palette) {
+async function buildAndSaveBlenderPlan(env, job, prompt, existing, palette) {
   const update = async (status, extra={}) => writeJob(env,{...job,...extra,status,updatedAt:new Date().toISOString()});
-  try {
-    await update("searching_references");
-    const plan = await makeReferenceScenePlan(env,prompt,existing,async stage=>update(stage));
-    if (!plan || plan.photo_collection || !Array.isArray(plan.objects)) throw new Error("Reference vision did not return a valid 3D scene plan.");
-    plan.palette=palette;
-    await env.BLENDER_KV.put("scenes/"+job.id,JSON.stringify(plan),{expirationTtl:60*60*24*14});
-    await update("queued",{title:plan.title||prompt.slice(0,100)});
-    const dispatch=await fetch("https://api.github.com/repos/"+BLENDER_REPO+"/actions/workflows/"+BLENDER_WORKFLOW+"/dispatches",{method:"POST",headers:{"authorization":"Bearer "+env.GITHUB_TOKEN,"accept":"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"CornerBot-Blender-Runner"},body:JSON.stringify({ref:"main",inputs:{job_id:job.id}})});
-    if(!dispatch.ok){let detail="";try{const payload=await dispatch.json();detail=typeof payload.message==="string"?payload.message:JSON.stringify(payload);}catch{detail=(await dispatch.text()).slice(0,500);}throw new Error("GitHub Actions rejected workflow dispatch (HTTP "+dispatch.status+"): "+detail.slice(0,350));}
-  } catch(error) {
-    const detail=String(error?.message||error||"Unknown planning error").replace(/Bearer\s+\S+/gi,"Bearer [redacted]").slice(0,500);
-    await update("failed",{error:detail});console.error("Background 3D planning failed:",detail);
-  }
+  await update("searching_references");
+  const plan = await makeReferenceScenePlan(env,prompt,existing,async stage=>update(stage));
+  if (!plan || plan.photo_collection || !Array.isArray(plan.objects)) throw new Error("Reference vision did not return a valid 3D scene plan.");
+  plan.palette=palette;
+  await env.BLENDER_KV.put("scenes/"+job.id,JSON.stringify(plan),{expirationTtl:60*60*24*14});
+  await update("queued",{title:plan.title||prompt.slice(0,100)});
+  return {title:plan.title||prompt.slice(0,100),referenceImageCount:plan.referenceImageCount||0};
+}
+async function dispatchBlenderRender(env, jobId) {
+  const dispatch=await fetch("https://api.github.com/repos/"+BLENDER_REPO+"/actions/workflows/"+BLENDER_WORKFLOW+"/dispatches",{method:"POST",headers:{"authorization":"Bearer "+env.GITHUB_TOKEN,"accept":"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"CornerBot-Blender-Runner"},body:JSON.stringify({ref:"main",inputs:{job_id:jobId}})});
+  if(!dispatch.ok){let detail="";try{const payload=await dispatch.json();detail=typeof payload.message==="string"?payload.message:JSON.stringify(payload);}catch{detail=(await dispatch.text()).slice(0,500);}throw new Error("GitHub Actions rejected workflow dispatch (HTTP "+dispatch.status+"): "+detail.slice(0,350));}
 }
 async function createBlenderJob(request, env, executionCtx) {
-  if (!env.BLENDER_KV || !env.GITHUB_TOKEN) return json({error:{message:"Blender cloud runner is not configured"}},503);
+  if (!env.BLENDER_KV || !env.GITHUB_TOKEN || !env.BLENDER_PLANNING) return json({error:{message:"Blender cloud runner or background workflow is not configured"}},503);
   let body;try{body=await request.json();}catch{return json({error:{message:"Request body must be valid JSON"}},400);}
   const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
   if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:{message:"prompt must contain 1 to 1600 characters"}},400);
   const projectId=body.projectId?body.projectId:crypto.randomUUID();
   if(!validProjectId(projectId))return json({error:{message:"Invalid projectId"}},400);
-  let existing=null;if(body.projectId)existing=await env.BLENDER_KV.get("projects/"+projectId+"/scene.json","json");
   const jobId=crypto.randomUUID(),palette=normalizePalette(body.colors);
-  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,palette,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   await writeJob(env,job);
-  // Keep planning inside the active HTTP request. Cloudflare can terminate
-  // waitUntil work shortly after the response, leaving jobs stuck at step 1.
-  await prepareAndDispatchBlenderJob(env,job,prompt,existing,palette);
-  const finalJob=await readJob(env,jobId);
-  return json({jobId,projectId,status:finalJob?.status||"planning",statusUrl:"/v1/3d/jobs/"+jobId},202);
+  try {
+    await env.BLENDER_PLANNING.create({id:jobId,params:{jobId}});
+  } catch(error) {
+    const detail=String(error?.message||error||"Could not start background planning").replace(/Bearer\\s+\\S+/gi,"Bearer [redacted]").slice(0,500);
+    await writeJob(env,{...job,status:"failed",error:detail,updatedAt:new Date().toISOString()});
+    console.error("Could not create Blender planning workflow:",detail);
+    return json({error:{message:"Could not start the background 3D planning workflow: "+detail}},503);
+  }
+  return json({jobId,projectId,status:"planning",statusUrl:"/v1/3d/jobs/"+jobId},202);
 }
 async function publicJob(request, env, jobId) {
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: { message: "Invalid job ID" } }, 400);
@@ -478,6 +481,38 @@ async function internalFailed(request, env, jobId) {
   try { body = await request.json(); } catch {}
   await writeJob(env, { ...job, status: "failed", error: String(body.error || "Blender render failed").slice(0, 500) });
   return json({ ok: true });
+}
+
+export class BlenderPlanningWorkflow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const jobId=event.payload?.jobId;
+    if(typeof jobId!=="string"||!/^[0-9a-f-]{36}$/i.test(jobId)) throw new Error("Invalid Blender planning job ID");
+    try {
+      const prepared=await step.do("prepare-reference-photos-and-geometry-plan",{
+        timeout:"15 minutes",
+        retries:{limit:2,delay:"10 seconds",backoff:"exponential"}
+      },async()=>{
+        const job=await readJob(this.env,jobId);
+        if(!job) throw new Error("Blender planning job not found");
+        const existing=await this.env.BLENDER_KV.get("projects/"+job.projectId+"/scene.json","json");
+        return await buildAndSaveBlenderPlan(this.env,job,job.prompt,existing,job.palette||normalizePalette(null));
+      });
+      await step.do("dispatch-blender-render",{
+        timeout:"2 minutes",
+        retries:{limit:1,delay:"10 seconds",backoff:"exponential"}
+      },async()=>{
+        await dispatchBlenderRender(this.env,jobId);
+        return {dispatched:true};
+      });
+      return {jobId,status:"queued",title:prepared.title};
+    } catch(error) {
+      const job=await readJob(this.env,jobId);
+      const detail=String(error?.message||error||"Background 3D planning failed").replace(/Bearer\\s+\\S+/gi,"Bearer [redacted]").slice(0,500);
+      if(job&&job.status!=="complete") await writeJob(this.env,{...job,status:"failed",error:detail,updatedAt:new Date().toISOString()});
+      console.error("Blender planning workflow failed:",jobId,detail);
+      throw error;
+    }
+  }
 }
 
 export default {async fetch(request,env,ctx){const url=new URL(request.url);if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders});if(request.method==="GET"&&(url.pathname==="/"||url.pathname==="/playground"))return playground();if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Corner Bot AI API"});
