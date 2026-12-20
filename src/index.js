@@ -158,38 +158,66 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 async function findCommonsReferences(prompt) {
-  const query = prompt.replace(/\b(make|create|build|model|generate|a|an|the|of|for|please)\b/gi, " ")
-    .replace(/\s+/g, " ").trim() || prompt;
+  const query = prompt.replace(/\\b(make|create|build|model|generate|a|an|the|of|for|please)\\b/gi, " ")
+    .replace(/\\s+/g, " ").trim() || prompt;
   const searches = [query + " front view", query + " side view", query + " rear view", query];
   const found = [];
   const seen = new Set();
+  const junk = /\\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\\b/i;
+  const tokens = [...new Set(query.toLowerCase().match(/[a-z0-9]+/g) || [])]
+    .filter(token => !["car","vehicle","automobile"].includes(token));
   for (const searchTerm of searches) {
-    const url = new URL("https://commons.wikimedia.org/w/api.php");
-    url.search = new URLSearchParams({
-      action: "query", generator: "search", gsrsearch: searchTerm, gsrnamespace: "6",
-      gsrlimit: "5", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "768",
-      format: "json", origin: "*"
-    }).toString();
-    const response = await fetch(url, { headers: { "user-agent": "CornerBotAI/1.0 (reference research; github.com/hacer62828/CornerBotAi)" } });
-    if (!response.ok) continue;
-    const data = await response.json();
-    const pages = Object.values(data.query?.pages || {}).sort((x, y) => (x.index ?? 999) - (y.index ?? 999));
-    for (const page of pages) {
-      const info = page.imageinfo?.[0];
-      if (!info?.thumburl || seen.has(page.title)) continue;
-      seen.add(page.title);
-      const meta = info.extmetadata || {};
-      found.push({
-        title: page.title, imageUrl: info.thumburl, pageUrl: info.descriptionurl,
-        license: (meta.LicenseShortName?.value || "License details on file page").replace(/<[^>]*>/g, "").slice(0, 100),
-        author: (meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 180)
-      });
-      if (found.length >= 8) break;
+    try {
+      const url = new URL("https://commons.wikimedia.org/w/api.php");
+      url.search = new URLSearchParams({
+        action: "query", generator: "search", gsrsearch: searchTerm, gsrnamespace: "6",
+        gsrlimit: "35", prop: "imageinfo", iiprop: "url|extmetadata|size|mime",
+        iiurlwidth: "1200", format: "json", origin: "*"
+      }).toString();
+      const response = await fetch(url, { headers: { "user-agent": "CornerBotAI/1.0 (3D image reconstruction; github.com/hacer62828/CornerBotAi)" } });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const pages = Object.values(data.query?.pages || {}).sort((x, y) => (x.index ?? 999) - (y.index ?? 999));
+      const candidates = [];
+      for (const page of pages) {
+        const info = page.imageinfo?.[0];
+        if (!info?.thumburl || seen.has(page.title) || !String(info.mime || "").startsWith("image/")) continue;
+        if ((info.width || 0) < 600 || (info.height || 0) < 350) continue;
+        const meta = info.extmetadata || {};
+        const license = String(meta.LicenseShortName?.value || "").replace(/<[^>]*>/g, "").trim();
+        if (!license || /(all rights reserved|fair use|non-free|copyrighted|unknown|no license|not specified)/i.test(license)) continue;
+        const description = String(meta.ImageDescription?.value || meta.ObjectName?.value || "").replace(/<[^>]*>/g, " ").toLowerCase();
+        const lower = (page.title + " " + description).toLowerCase();
+        if (junk.test(lower)) continue;
+        const matches = tokens.filter(token => lower.includes(token)).length;
+        if (tokens.length && matches === 0) continue;
+        const score = matches * 10 + (info.width >= 1200 ? 3 : 0) + (info.height >= 700 ? 2 : 0);
+        candidates.push({ score, page, info, meta, license });
+      }
+      candidates.sort((x, y) => y.score - x.score);
+      for (const candidate of candidates) {
+        const { page, info, meta, license } = candidate;
+        if (seen.has(page.title)) continue;
+        seen.add(page.title);
+        found.push({
+          title: page.title,
+          imageUrl: info.thumburl,
+          pageUrl: info.descriptionurl,
+          width: info.width,
+          height: info.height,
+          mime: info.mime,
+          license: license.slice(0, 100),
+          author: (meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 180)
+        });
+        break;
+      }
+      if (found.length >= 6) break;
+    } catch (error) {
+      console.warn("Commons image search failed:", searchTerm, String(error));
     }
   }
   return found.slice(0, 6);
 }
-
 async function findCommonsPhotoCollection(prompt) {
   const clean = prompt
     .replace(/\\b(find|search|get|collect|download|make|create|build|model|generate|pictures?|photos?|images?|of|for|please|the|a|an)\\b/gi, " ")
@@ -386,6 +414,8 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   }
   plan.request = prompt;
   plan.references = references.map(({ title, pageUrl, license, author }) => ({ title, pageUrl, license, author }));
+  plan.model_image_url = references.find(reference => reference.imageUrl)?.imageUrl || null;
+  plan.model_image_title = references.find(reference => reference.imageUrl)?.title || null;
   plan.referenceImageCount = content.filter(part => part.type === "image_url").length;
   return plan;
 }
