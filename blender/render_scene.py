@@ -884,7 +884,7 @@ def main():
 
     floor = None
     if plan.get("ground", True):
-        bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if vehicle else -0.62))
+        bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if (vehicle or image_mesh_info) else -0.62))
         floor = bpy.context.object
         floor.name = "Studio ground"
         floor_material = bpy.data.materials.new(name="Studio ground material")
@@ -899,7 +899,7 @@ def main():
     camera_spec = plan.get("camera", {})
     if image_mesh_info:
         dims = image_mesh_info["dimensions"]
-        camera_target = [0, 0, max(.35, dims[2] * .46)]
+        camera_target = [0, 0, max(.05, dims[2] * .50)]
         camera_location = [6.8, -8.8, max(2.5, dims[2] * 1.15)]
     elif city:
         camera_location = [58,-72,58]
