@@ -105,6 +105,37 @@ jobs:
           print("Converted 3DBAG features:", len(document["CityObjects"]), "objects and", len(document["vertices"]), "vertices")
           PY
 
+      - name: Validate expanded car, city and DriveMaster arena sources
+        run: |
+          python3 - <<'PY'
+          import sys, pathlib
+          sys.path.insert(0, "blender")
+          import search_models as search
+
+          cars=search.search_rally_car_pack("rally car", "vehicle")
+          print("Rally car pack entries:", len(cars))
+          assert len(cars) >= 80, "Expected the public 89-car CC0 pack"
+          assert all(a["license"].startswith("CC0") for _,a in cars)
+          score, car=cars[0]
+          search.download(car["downloadUrl"], "/tmp/rally-car.glb", "glb")
+          assert pathlib.Path("/tmp/rally-car.glb").read_bytes()[:4] == b"glTF"
+
+          arenas=search.search_innerscene_arenas("battle arena", "arena")
+          print("Arena assets:", [(round(s,2),a["title"]) for s,a in arenas])
+          assert len(arenas) >= 1
+          score, arena=arenas[0]
+          search.download(arena["downloadUrl"], "/tmp/drivemaster-arena.glb", "glb")
+          assert pathlib.Path("/tmp/drivemaster-arena.glb").read_bytes()[:4] == b"glTF"
+
+          for city_name in ("Amsterdam","Rotterdam","Utrecht"):
+              city=search.search_3dbag_cityjson(city_name+" city", "environment")
+              assert city and city[0][1]["format"]=="cityjson_api", (city_name,city)
+              search.download(city[0][1]["downloadUrl"], "/tmp/"+city_name.lower()+"-city.json", "cityjson_api")
+              doc=search.json.loads(pathlib.Path("/tmp/"+city_name.lower()+"-city.json").read_text())
+              assert doc["CityObjects"] and doc["vertices"], city_name
+              print(city_name, "CityJSON objects:", len(doc["CityObjects"]))
+          PY
+
       - name: Import CityJSON city tile into Blender
         run: |
           blender --background --python-expr "import sys; sys.path.insert(0, 'blender'); import render_scene; objs=render_scene.import_cityjson('/tmp/city-source.city.json'); meshes=[o for o in objs if o.type=='MESH']; print('CityJSON Blender mesh groups:', len(meshes)); assert meshes"
