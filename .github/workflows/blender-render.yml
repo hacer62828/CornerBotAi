@@ -148,7 +148,7 @@ jobs:
               except Exception as error:
                   print("Could not download modeling photo:", item.get("title", "untitled"), str(error))
           if not manifest:
-              raise SystemExit("No usable real reference photographs reached Blender; refusing to build a reference-free model.")
+              print("No photo guides available; continuing because the original downloaded 3D model will be imported directly.")
           manifest_path = Path("/tmp/cornerbot-reference-paths.json")
           manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
           print("Prepared", len(manifest), "temporary Blender modeling photos.")
