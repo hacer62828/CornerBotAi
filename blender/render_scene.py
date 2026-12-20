@@ -792,12 +792,12 @@ def add_photo_collection(plan):
         from urllib.parse import urlsplit
         url=photo.get("imageUrl","")
         parsed=urlsplit(url)
-        if parsed.scheme!="https" or parsed.hostname not in {"upload.wikimedia.org","commons.wikimedia.org"}:
+        if parsed.scheme!="https" or parsed.hostname not in {"upload.wikimedia.org","commons.wikimedia.org","thumb.wikimedia.org"}:
             raise RuntimeError("Unapproved photo host: "+str(parsed.hostname or "missing host"))
         request=urllib.request.Request(url,headers={"User-Agent":"CornerBotAI/1.0 (photo collection)"})
         with urllib.request.urlopen(request,timeout=35) as response:
             final_url=urlsplit(response.geturl())
-            if final_url.scheme!="https" or final_url.hostname!="upload.wikimedia.org":
+            if final_url.scheme!="https" or final_url.hostname not in {"upload.wikimedia.org","thumb.wikimedia.org"}:
                 raise RuntimeError("Photograph redirected to an unapproved host")
             payload=response.read(8*1024*1024+1)
         if len(payload)>8*1024*1024:raise RuntimeError("A source photograph exceeded the 8 MB limit")
