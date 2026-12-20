@@ -184,102 +184,104 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 async function findCommonsReferences(prompt,onProgress=async()=>{}) {
-  // Extract the object name from a natural-language modeling instruction.
   const query = prompt
-    .replace(/\b(make|create|build|generate|3d|model|modeling|render|please|a|an|the|of|for|in|with|yellow|gold|blue|black|white|green|red|silver|grey|gray)\b/gi, " ")
-    .replace(/[^\p{L}\p{N}\s-]/gu, " ")
-    .replace(/\s+/g, " ")
+    .replace(/\\b(make|create|build|generate|3d|model|modeling|render|please|a|an|the|of|for|in|with|yellow|gold|blue|black|white|green|red|silver|grey|gray)\\b/gi, " ")
+    .replace(/[^\\p{L}\\p{N}\\s-]/gu, " ")
+    .replace(/\\s+/g, " ")
     .trim() || prompt.trim();
   const searches = [...new Set([
     query,
+    query + " photograph",
     query + " side view",
-    query + " detail"
-  ].filter(Boolean))];
+    query.split(/\\s+/).slice(-2).join(" "),
+    query.split(/\\s+/).slice(0, 2).join(" ")
+  ].map(value => value.trim()).filter(Boolean))];
   const found = [];
   const seen = new Set();
-  const junk = /\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\b/i;
+  const junk = /\\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\\b/i;
   const headers = {
     "Api-User-Agent": "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi)",
+    "User-Agent": "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi)",
     "Accept": "application/json"
   };
-
+  const allowedLicense = /^(cc0|public domain|pd|cc by(?:-sa)?(?:\\s|$)|cc-by(?:-sa)?(?:-|\\s|$))/i;
+  const addPage = page => {
+    const info = page.imageinfo?.[0];
+    const imageUrl = info?.thumburl || info?.url;
+    if (!imageUrl || seen.has(page.title)) return;
+    const mime = String(info.mime || "").toLowerCase();
+    if (mime && !["image/jpeg", "image/png", "image/webp"].includes(mime)) return;
+    const meta = info.extmetadata || {};
+    const license = String(meta.LicenseShortName?.value || "").replace(/<[^>]*>/g, "").trim();
+    if (!allowedLicense.test(license)) return;
+    const description = String(meta.ImageDescription?.value || meta.ObjectName?.value || "")
+      .replace(/<[^>]*>/g, " ").toLowerCase();
+    if (junk.test((page.title + " " + description).toLowerCase())) return;
+    const width = Number(info.width || info.thumbwidth || 0);
+    const height = Number(info.height || info.thumbheight || 0);
+    if ((width && width < 240) || (height && height < 160)) return;
+    seen.add(page.title);
+    found.push({
+      title: page.title, imageUrl,
+      pageUrl: info.descriptionurl || ("https://commons.wikimedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"))),
+      width, height, mime, license: license.slice(0, 140),
+      author: (meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 180)
+    });
+  };
   for (const searchTerm of searches) {
-    await onProgress('searching_references');
+    await onProgress("searching_references");
     try {
-      // Use generator=search and imageinfo in a single Commons API call.
-      // This avoids losing results between a search response and a second
-      // page-ID lookup.
-      const apiUrl = new URL("https://commons.wikimedia.org/w/api.php");
-      apiUrl.search = new URLSearchParams({
-        action: "query",
-        generator: "search",
-        gsrsearch: searchTerm,
-        gsrnamespace: "6",
-        gsrlimit: "40",
-        prop: "imageinfo",
-        iiprop: "url|size|mime|extmetadata",
-        iiurlwidth: "1000",
-        format: "json",
-        formatversion: "2"
-      }).toString();
-
-      const response = await fetch(apiUrl, { headers });
-      if (!response.ok) {
-        console.warn("Commons combined search HTTP error:", searchTerm, response.status);
-        continue;
-      }
+      const params = new URLSearchParams({
+        action:"query", generator:"search", gsrsearch:searchTerm, gsrnamespace:"6",
+        gsrlimit:"50", prop:"imageinfo", iiprop:"url|size|mime|extmetadata",
+        iiurlwidth:"1000", format:"json", formatversion:"2"
+      });
+      const response = await fetch("https://commons.wikimedia.org/w/api.php?"+params, {headers});
+      if (!response.ok) throw new Error("Commons generator search HTTP "+response.status);
       const payload = await response.json();
-      if (payload.error) {
-        console.warn("Commons API error:", searchTerm, payload.error.code, payload.error.info);
-        continue;
-      }
+      if (payload.error) throw new Error("Commons API "+payload.error.code+": "+payload.error.info);
       const pages = payload.query?.pages || [];
-      console.log("Commons combined search:", searchTerm, "files:", pages.length);
-      let added = 0;
-
-      for (const page of pages) {
-        const info = page.imageinfo?.[0];
-        const imageUrl = info?.thumburl || info?.url;
-        if (!imageUrl || seen.has(page.title)) continue;
-        const mime = String(info.mime || "").toLowerCase();
-        if (mime && !["image/jpeg", "image/png", "image/webp"].includes(mime)) continue;
-
-        const meta = info.extmetadata || {};
-        const license = String(meta.LicenseShortName?.value || "").replace(/<[^>]*>/g, "").trim();
-        if (/(all rights reserved|fair use|non-free|copyrighted)/i.test(license)) continue;
-
-        const description = String(meta.ImageDescription?.value || meta.ObjectName?.value || "")
-          .replace(/<[^>]*>/g, " ").toLowerCase();
-        const lower = (page.title + " " + description).toLowerCase();
-        if (junk.test(lower)) continue;
-
-        const width = Number(info.width || info.thumbwidth || 0);
-        const height = Number(info.height || info.thumbheight || 0);
-        if (width && height && (width < 320 || height < 200)) continue;
-
-        seen.add(page.title);
-        found.push({
-          title: page.title,
-          imageUrl,
-          pageUrl: info.descriptionurl || ("https://commons.wikimedia.org/wiki/" + encodeURIComponent(page.title.replace(/ /g, "_"))),
-          width,
-          height,
-          mime,
-          license: (license || "Wikimedia Commons file; see source page for license and attribution").slice(0, 140),
-          author: (meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 180)
-        });
-        added++;
-        if (found.length >= 6) break;
-      }
-      console.log("Commons usable object references:", searchTerm, added);
+      for (const page of pages) addPage(page);
+      console.log("Commons generator search:",searchTerm,"files:",pages.length,"licensed photos:",found.length);
       if (found.length >= 6) break;
-    } catch (error) {
-      console.warn("Commons combined search failed:", searchTerm, String(error));
+    } catch(error) {
+      console.warn("Commons generator search failed:",searchTerm,String(error));
     }
   }
-
-  console.log("General modeling references collected:", found.length, "from query:", query);
-  return found.slice(0, 6);
+  // Compatibility fallback: some Commons API edge responses omit imageinfo
+  // from generator=search. list=search + a second page-ID lookup is reliable.
+  if (found.length < 2) {
+    for (const searchTerm of searches) {
+      await onProgress("searching_references");
+      try {
+        const searchParams = new URLSearchParams({
+          action:"query",list:"search",srnamespace:"6",srlimit:"50",
+          srsearch:searchTerm,format:"json",formatversion:"2"
+        });
+        const searchResponse = await fetch("https://commons.wikimedia.org/w/api.php?"+searchParams,{headers});
+        if (!searchResponse.ok) throw new Error("Commons list search HTTP "+searchResponse.status);
+        const searchPayload = await searchResponse.json();
+        const pages = searchPayload.query?.search || [];
+        const ids = pages.map(page=>page.pageid).filter(Boolean);
+        if (!ids.length) continue;
+        const infoParams = new URLSearchParams({
+          action:"query",pageids:ids.join("|"),prop:"imageinfo",
+          iiprop:"url|size|mime|extmetadata",iiurlwidth:"1000",
+          format:"json",formatversion:"2"
+        });
+        const infoResponse = await fetch("https://commons.wikimedia.org/w/api.php?"+infoParams,{headers});
+        if (!infoResponse.ok) throw new Error("Commons imageinfo HTTP "+infoResponse.status);
+        const infoPayload = await infoResponse.json();
+        for (const page of infoPayload.query?.pages || []) addPage(page);
+        console.log("Commons list-search fallback:",searchTerm,"files:",pages.length,"licensed photos:",found.length);
+        if (found.length >= 6) break;
+      } catch(error) {
+        console.warn("Commons list-search fallback failed:",searchTerm,String(error));
+      }
+    }
+  }
+  console.log("General modeling references collected:",found.length,"from query:",query);
+  return found.slice(0,6);
 }
 async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=>{}) {
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|ssc|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
