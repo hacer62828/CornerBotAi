@@ -64,6 +64,10 @@ jobs:
           assert search.category_for("make a beach") == "environment"
           assert search.is_environment_asset({"title": "City Environment Scene"}, "city")
           assert not search.is_environment_asset({"title": "City Bus"}, "city")
+          assert not search.is_environment_asset({"title": "City Pennant Pole"}, "city")
+          assert search.is_environment_asset({"title": "City Block"}, "city")
+          assert not search.is_environment_asset({"title": "Beach Hut"}, "beach")
+          assert search.is_environment_asset({"title": "Lagoon Beach"}, "beach")
           assert not search.is_environment_asset({"title": "Cute Dog", "description": "in a city"}, "city")
           for query in ("city", "beach"):
               results = search.search_3d_asset_server(query, "environment")
