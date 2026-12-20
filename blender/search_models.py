@@ -161,6 +161,79 @@ def search_polyhaven(query):
                 "assetPage":"https://polyhaven.com/a/"+slug,"downloadUrl":urls[0],
                 "license":"CC0 1.0 Universal","description":meta.get("description","")}))
     return candidates
+
+def search_mint(query):
+    """Search Mint's public CC0 GLB catalog; no account or API key required."""
+    catalog=get_json("https://raw.githubusercontent.com/mintdotgg/free-3d-models/main/catalog.json")
+    candidates=[]
+    for item in catalog if isinstance(catalog,list) else []:
+        if not isinstance(item,dict): continue
+        score=score_asset(query,item)
+        if score < 0.5: continue
+        url=item.get("glbUrl")
+        if not isinstance(url,str) or not url.startswith("https://cdn.mint.gg/"):
+            continue
+        candidates.append((score,{"source":"Mint CC0 3D Library","title":item.get("name") or item.get("slug"),
+            "assetPage":item.get("url") or "https://mint.gg/free-3d-models",
+            "downloadUrl":url,"license":"CC0 1.0 Universal",
+            "description":item.get("description",""),
+            "style":item.get("style"),"triangles":item.get("triangles"),
+            "sourceNote":"Existing catalog GLB asset; not a custom model generated for this request."}))
+    return candidates
+
+def search_open_source_registry(query, category):
+    """Search a public registry whose project-level licence and asset URLs are explicit."""
+    projects=get_json("https://raw.githubusercontent.com/ToxSam/open-source-3D-assets/main/data/projects.json")
+    if not isinstance(projects,list): return []
+    category_terms={
+        "vehicle":["vehicle","transport","transit","aircraft"],
+        "architecture":["architecture","building","house"],
+        "furniture":["furniture","interior","room"],
+        "animal":["animal","creature","nature"],
+        "nature":["nature","landscape","plant"],
+        "space":["space","lunar","planet"],
+        "electronics":["computer","technology","electronics"],
+        "general":[]
+    }
+    q=set(tokens(query))
+    ranked=[]
+    for project in projects:
+        if not isinstance(project,dict) or not project.get("is_public"): continue
+        if str(project.get("license","")).strip().lower() not in ("cc0","cc0 1.0","cc0-1.0","cc0 1.0 universal"):
+            continue
+        text_blob=(str(project.get("name",""))+" "+str(project.get("description",""))).lower()
+        p_tokens=set(tokens(text_blob))
+        score=(len(q & p_tokens)/len(q)) if q else 0
+        if any(term in text_blob for term in category_terms.get(category,[])):
+            score += 0.25
+        ranked.append((score,project))
+    ranked.sort(key=lambda pair:pair[0],reverse=True)
+    candidates=[]
+    for _,project in ranked[:6]:
+        path=project.get("asset_data_file")
+        if not isinstance(path,str) or not path.startswith("assets/") or ".." in path:
+            continue
+        url="https://raw.githubusercontent.com/ToxSam/open-source-3D-assets/main/data/"+urllib.parse.quote(path,safe="/")
+        try: assets=get_json(url)
+        except Exception as error:
+            print("Open-source registry collection unavailable:",project.get("name"),str(error)[:160])
+            continue
+        if not isinstance(assets,list): continue
+        for item in assets:
+            if not isinstance(item,dict) or not item.get("is_public") or item.get("is_draft"): continue
+            if str(item.get("format","")).lower()!="glb": continue
+            file_url=item.get("model_file_url")
+            if not isinstance(file_url,str) or not file_url.startswith("https://raw.githubusercontent.com/"): continue
+            if str(project.get("license","")).strip().lower() not in ("cc0","cc0 1.0","cc0-1.0","cc0 1.0 universal"): continue
+            searchable={**item,"project":project.get("name"),"project_description":project.get("description")}
+            score=score_asset(query,searchable)
+            if score < 0.5: continue
+            candidates.append((score,{"source":"Open Source 3D Asset Registry","title":item.get("name") or item.get("id"),
+                "assetPage":project.get("github_url") or "https://github.com/ToxSam/open-source-3D-assets",
+                "downloadUrl":file_url,"license":"CC0 (collection-level licence verified)",
+                "description":item.get("description",""),"collection":project.get("name)}))
+    return candidates
+
 def search_smithsonian(query):
     url="https://3d-api.si.edu/api/v1.0/content/file/search?"+urllib.parse.urlencode({"q":query})
     payload=get_json(url)
@@ -206,6 +279,10 @@ def main():
     args=p.parse_args()
     query=args.request.strip()
     category=category_for(query)
+    restricted_terms={"weapon","weapons","firearm","firearms","gun","guns","rifle","pistol","ammunition","ammo","knife","knives","sword","swords","taser","pepper","spray","explosive","explosives","drug","drugs","cannabis","marijuana","cocaine","heroin","meth","alcohol","beer","wine","liquor","vape","vaping","cigarette","cigarettes","gambling","casino","betting"}
+    requested_terms=set(re.findall(r"[a-z]+",query.lower()))
+    if requested_terms & restricted_terms:
+        raise SystemExit("This model category is not supported.")
     print("Model search category:",category)
     print("Searching public no-login model libraries:", category)
     results=[]
@@ -215,7 +292,9 @@ def main():
     # require per-asset review rather than being assumed CC0/open-licensed.
     providers = [
         ("3DAssets.dev",lambda:search_3dassets(query,category)),
-        ("Poly Haven",lambda:search_polyhaven(query))
+        ("Poly Haven",lambda:search_polyhaven(query)),
+        ("Mint CC0 3D Library",lambda:search_mint(query)),
+        ("Open Source 3D Asset Registry",lambda:search_open_source_registry(query,category))
     ]
     for name,fn in providers:
         try:
