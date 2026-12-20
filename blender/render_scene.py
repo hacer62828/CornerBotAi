@@ -862,6 +862,10 @@ def main():
     # into the vehicle_profile and scene plan; Blender's modeling script uses
     # that data to build editable geometry, not image planes.
     reference_collection = add_temporary_reference_images(args.reference_images)
+    if vehicle and (reference_collection is None or len(reference_collection.objects) == 0):
+        raise RuntimeError("Vehicle rendering requires at least one real reference photo loaded into Blender.")
+    if vehicle and not is_2018_s550 and not is_ssc_aero and not plan.get("vehicle_profile"):
+        raise RuntimeError("Vehicle scene has no photo-derived vehicle_profile; refusing to build generic fallback geometry.")
 
     if city:
         build_city(request_text)
