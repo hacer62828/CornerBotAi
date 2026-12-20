@@ -104,6 +104,43 @@ def search_polyhaven(query):
                 "assetPage":"https://polyhaven.com/a/"+slug,"downloadUrl":urls[0],
                 "license":"CC0 1.0 Universal","description":meta.get("description","")}))
     return candidates
+def search_smithsonian(query):
+    url="https://3d-api.si.edu/api/v1.0/content/file/search?"+urllib.parse.urlencode({"q":query})
+    payload=get_json(url)
+    found=[]
+    def walk(node, context=""):
+        if isinstance(node,dict):
+            merged={**node}
+            for value in node.values(): walk(value,context)
+            title=" ".join(str(merged.get(k,"")) for k in ("title","name","description","id"))
+            for key,value in node.items():
+                if isinstance(value,str) and value.startswith("https://") and value.lower().split("?")[0].endswith(".glb"):
+                    found.append((score_asset(query,{"title":title,"description":context}),{
+                        "source":"Smithsonian 3D","title":title.strip() or "Smithsonian 3D model",
+                        "assetPage":"https://3d.si.edu/","downloadUrl":value,
+                        "license":"Smithsonian Open Access (CC0 media only)",
+                        "description":context[:500]}))
+        elif isinstance(node,list):
+            for value in node: walk(value,context)
+    walk(payload)
+    return found
+def search_nasa(query, category):
+    if category not in ("space","vehicle","general","electronics"): return []
+    tree=get_json("https://api.github.com/repos/nasa/NASA-3D-Resources/git/trees/master?recursive=1")
+    candidates=[]
+    for node in tree.get("tree",[]):
+        path=node.get("path","")
+        if not path.lower().endswith(".glb"): continue
+        if not path.startswith("3D Models/"): continue
+        title=Path(path).stem.replace("_"," ").replace("-"," ")
+        score=score_asset(query,{"title":title,"path":path})
+        if score < 0.5: continue
+        candidates.append((score,{"source":"NASA 3D Resources","title":title,
+            "assetPage":"https://github.com/nasa/NASA-3D-Resources/tree/master/"+urllib.parse.quote(str(Path(path).parent)),
+            "downloadUrl":"https://raw.githubusercontent.com/nasa/NASA-3D-Resources/master/"+urllib.parse.quote(path),
+            "license":"NASA public-use terms; verify NASA usage guidelines",
+            "description":"NASA 3D Resources repository model"}))
+    return candidates
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--request",required=True)
@@ -115,9 +152,15 @@ def main():
     print("Model search category:",category)
     print("Searching 3DAssets.dev and Poly Haven without sign-in.")
     results=[]
-    for name,fn in (("3DAssets.dev",search_3dassets),("Poly Haven",search_polyhaven)):
+    providers = [
+        ("3DAssets.dev",lambda:search_3dassets(query)),
+        ("Poly Haven",lambda:search_polyhaven(query)),
+        ("Smithsonian 3D",lambda:search_smithsonian(query)),
+        ("NASA 3D Resources",lambda:search_nasa(query,category))
+    ]
+    for name,fn in providers:
         try:
-            found=fn(query)
+            found=fn()
             print(name,"candidates:",len(found))
             results.extend(found)
         except Exception as e:
