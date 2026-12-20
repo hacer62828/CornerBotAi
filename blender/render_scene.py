@@ -789,10 +789,17 @@ def add_photo_collection(plan):
     label_mat=mat_new("Photo label text",(.78,.84,.9),0,.5)
     source_mat=mat_new("Photo attribution text",(.48,.53,.6),0,.7)
     for index,photo in enumerate(photos[:6]):
+        from urllib.parse import urlsplit
         url=photo.get("imageUrl","")
-        if not url.startswith("https://upload.wikimedia.org/"):raise RuntimeError("Unapproved photo host")
+        parsed=urlsplit(url)
+        if parsed.scheme!="https" or parsed.hostname not in {"upload.wikimedia.org","commons.wikimedia.org"}:
+            raise RuntimeError("Unapproved photo host: "+str(parsed.hostname or "missing host"))
         request=urllib.request.Request(url,headers={"User-Agent":"CornerBotAI/1.0 (photo collection)"})
-        with urllib.request.urlopen(request,timeout=35) as response:payload=response.read(8*1024*1024+1)
+        with urllib.request.urlopen(request,timeout=35) as response:
+            final_url=urlsplit(response.geturl())
+            if final_url.scheme!="https" or final_url.hostname!="upload.wikimedia.org":
+                raise RuntimeError("Photograph redirected to an unapproved host")
+            payload=response.read(8*1024*1024+1)
         if len(payload)>8*1024*1024:raise RuntimeError("A source photograph exceeded the 8 MB limit")
         image_path=Path("/tmp")/("cornerbot-photo-%02d"%index);image_path.write_bytes(payload)
         image=bpy.data.images.load(str(image_path),check_existing=False);image.name=str(photo.get("title","Photograph"))[:100];image.pack()
