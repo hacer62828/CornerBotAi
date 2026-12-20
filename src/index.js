@@ -426,13 +426,20 @@ async function createBlenderJob(request, env) {
       body: JSON.stringify({ ref: "main", inputs: { job_id: jobId } })
     });
     if (!dispatch.ok) {
-      const detail = await dispatch.text();
-      throw new Error("GitHub Actions dispatch failed (" + dispatch.status + "): " + detail.slice(0, 300));
+      let detail = "";
+      try {
+        const payload = await dispatch.json();
+        detail = typeof payload.message === "string" ? payload.message : JSON.stringify(payload);
+      } catch {
+        detail = (await dispatch.text()).slice(0, 500);
+      }
+      throw new Error("GitHub Actions rejected workflow dispatch (HTTP " + dispatch.status + "): " + detail.slice(0, 350));
     }
   } catch (error) {
-    await writeJob(env, { ...job, status: "failed", error: "Could not start the GitHub cloud runner. Check the GitHub token permissions and workflow." });
-    console.error("GitHub Actions dispatch failed", error);
-    return json({ error: { message: "Could not start the cloud Blender runner. Check the GitHub Actions token and workflow configuration." } }, 502);
+    const detail = String(error?.message || error || "Unknown dispatch error").replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
+    await writeJob(env, { ...job, status: "failed", error: detail });
+    console.error("GitHub Actions dispatch failed:", detail);
+    return json({ error: { message: detail } }, 502);
   }
   return json({ jobId, projectId, status: "queued", statusUrl: "/v1/3d/jobs/" + jobId }, 202);
 }
