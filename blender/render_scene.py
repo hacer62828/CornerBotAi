@@ -990,6 +990,48 @@ def build_city(request_text):
 
 
 
+def apply_source_palette(imported, palette):
+    """Apply selected palette only to untextured, semantically named materials."""
+    if not isinstance(palette, dict):
+        return
+    roles = {
+        "primary": palette.get("primary"),
+        "secondary": palette.get("secondary"),
+        "tertiary": palette.get("tertiary")
+    }
+    for obj in imported:
+        if obj.type != "MESH":
+            continue
+        if not obj.data.materials:
+            color = roles.get("primary") or (0.65,0.68,0.7,1)
+            material = bpy.data.materials.new("Corner Bot Primary")
+            material.diffuse_color = tuple(color)
+            material.use_nodes = True
+            shader = material.node_tree.nodes.get("Principled BSDF")
+            if shader:
+                shader.inputs["Base Color"].default_value = tuple(color)
+            obj.data.materials.append(material)
+        for material in obj.data.materials:
+            if material is None or not material.use_nodes:
+                continue
+            name = material.name.lower()
+            role = "primary"
+            if any(word in name for word in ("trim","tire","rubber","interior","glass","metal")):
+                role = "secondary"
+            if any(word in name for word in ("accent","stripe","highlight","detail")):
+                role = "tertiary"
+            color = roles.get(role)
+            if color is None:
+                continue
+            shader = material.node_tree.nodes.get("Principled BSDF")
+            if not shader:
+                continue
+            base = shader.inputs.get("Base Color")
+            # Preserve authored image textures; tint only plain material slots.
+            if base and not base.is_linked:
+                base.default_value = tuple(color)
+                material.diffuse_color = tuple(color)
+
 def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
@@ -1024,6 +1066,10 @@ def main():
         scene["Model match score"] = float(source.get("matchScore",0))
         for obj in imported:
             obj["CornerBot source asset"] = str(source.get("title","Downloaded 3D model"))
+        apply_source_palette(imported, plan.get("palette"))
+        scene["Corner Bot primary color"] = str(plan.get("palette",{}).get("primary",""))
+        scene["Corner Bot secondary color"] = str(plan.get("palette",{}).get("secondary",""))
+        scene["Corner Bot tertiary color"] = str(plan.get("palette",{}).get("tertiary",""))
         print("Imported original model:", source.get("title"), "from", source.get("source"))
         print("Licence:", source.get("license"), "| match score:", source.get("matchScore"))
     else:
