@@ -37,9 +37,9 @@ jobs:
             "$API_BASE/internal/blender/jobs/$JOB_ID/scene" \
             -o /tmp/cornerbot-scene.json
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, re, urllib.request
           from pathlib import Path
-          from urllib.parse import urlsplit
+          from urllib.parse import urlsplit, urlencode
 
           plan = json.loads(Path("/tmp/cornerbot-scene.json").read_text())
           references = plan.get("model_reference_images") or []
@@ -49,6 +49,64 @@ jobs:
           request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
           vehicle_terms = ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck", "sedan", "suv", "pickup", "convertible", "ssc", "ferrari", "porsche", "bmw", "audi", "toyota", "honda", "mercedes", "nissan", "tesla")
           is_vehicle = any(term in request_text for term in vehicle_terms)
+          print("Scene request:", plan.get("request", plan.get("title", "unknown")))
+          print("Worker stored reference count:", len(references))
+          print("Vision planner reference count:", plan.get("referenceImageCount", "not recorded"))
+
+          # Independent backup search: if the Worker did not persist reference
+          # URLs, repeat Commons' documented generator=search + imageinfo query
+          # here rather than immediately aborting the render.
+          if is_vehicle and not references:
+              seed = re.sub(
+                  r"\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\b",
+                  " ", str(plan.get("request", ""))
+              )
+              seed = re.sub(r"\s+", " ", seed).strip()
+              search_terms = [seed, seed + " car", seed + " side view", seed + " rear view"]
+              api_headers = {
+                  "Api-User-Agent": "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi)",
+                  "Accept": "application/json"
+              }
+              for search_term in filter(None, search_terms):
+                  try:
+                      params = {
+                          "action": "query", "format": "json", "formatversion": "2",
+                          "generator": "search", "gsrnamespace": "6", "gsrlimit": "30",
+                          "gsrsearch": search_term, "prop": "imageinfo",
+                          "iiprop": "url|size|mime|extmetadata", "iiurlwidth": "900"
+                      }
+                      api_url = "https://commons.wikimedia.org/w/api.php?" + urlencode(params)
+                      request = urllib.request.Request(api_url, headers=api_headers)
+                      with urllib.request.urlopen(request, timeout=30) as response:
+                          payload = json.loads(response.read().decode("utf-8"))
+                      pages = payload.get("query", {}).get("pages", [])
+                      if isinstance(pages, dict):
+                          pages = list(pages.values())
+                      pages.sort(key=lambda page: page.get("index", 999))
+                      for page in pages:
+                          info = (page.get("imageinfo") or [{}])[0]
+                          image_url = info.get("thumburl") or info.get("url")
+                          mime = str(info.get("mime", "")).lower()
+                          title = str(page.get("title", ""))
+                          if not image_url or (mime and mime not in ("image/jpeg", "image/png", "image/webp")):
+                              continue
+                          if re.search(r"\b(logo|badge|emblem|brochure|manual|catalog|diagram|drawing|blueprint|poster|screenshot|map|document|advertisement)\b", title, re.I):
+                              continue
+                          license_name = str((info.get("extmetadata") or {}).get("LicenseShortName", {}).get("value", ""))
+                          if re.search(r"all rights reserved|fair use|non-free|copyrighted", license_name, re.I):
+                              continue
+                          references.append({
+                              "title": title,
+                              "imageUrl": image_url,
+                              "pageUrl": info.get("descriptionurl", "")
+                          })
+                          if len(references) >= 6:
+                              break
+                      print("Runner fallback Commons search:", search_term, "returned", len(pages), "files; usable references:", len(references))
+                      if references:
+                          break
+                  except Exception as error:
+                      print("Runner fallback Commons search failed:", search_term, str(error))
           output_dir = Path("/tmp/cornerbot-modeling-photos")
           output_dir.mkdir(parents=True, exist_ok=True)
           manifest = []
