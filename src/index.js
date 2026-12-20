@@ -289,7 +289,7 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       const imageResponse = await fetch(reference.imageUrl, { headers: { "user-agent": "CornerBotAI/1.0 (reference research)" } });
       if (!imageResponse.ok) continue;
       const buffer = await imageResponse.arrayBuffer();
-      if (buffer.byteLength > 700000 || buffer.byteLength < 1000) continue;
+      if (buffer.byteLength > 1000000 || buffer.byteLength < 1000) continue;
       const mime = imageResponse.headers.get("content-type")?.split(";")[0] || "image/jpeg";
       if (!mime.startsWith("image/")) continue;
       content.push({ type: "text", text: "Reference: " + reference.title + " | license: " + reference.license + " | author: " + reference.author });
