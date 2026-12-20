@@ -205,7 +205,11 @@ async function findCommonsPhotoCollection(prompt) {
     {view:"Interior · cabin",kind:"interior",suffix:"cockpit"}
   ];
   const found=[],seen=new Set();
-  const allowedLicense = value => /^(CC0|CC BY|CC BY-SA|CC BY-NC|CC BY-ND|Public domain|PD)/i.test(String(value||"").trim());
+  const allowedLicense = value => {
+    const license=String(value||"").replace(/<[^>]*>/g,"").trim().toLowerCase();
+    if(!license) return false;
+    return !/(all rights reserved|fair use|non-free|copyrighted|unknown|no license|not specified)/i.test(license);
+  };
   for (const item of views) {
     const queries = [...new Set([...variants.map(v=>v+" "+item.suffix), ...variants])];
     for (const query of queries) {
@@ -218,15 +222,15 @@ async function findCommonsPhotoCollection(prompt) {
         const pages=Object.values(data.query?.pages||{}).sort((a,b)=>(a.index??999)-(b.index??999));
         for(const page of pages) {
           const info=page.imageinfo?.[0], title=page.title||"";
-          if(!info?.url||seen.has(title))continue;
+          if(!(info?.thumburl||info?.url)||seen.has(title))continue;
           const meta=info.extmetadata||{};
           const license=String(meta.LicenseShortName?.value||"").replace(/<[^>]*>/g,"").trim();
           if(!allowedLicense(license))continue;
-          const mime=info.mime||info.thumbmime||"";
+          const mime=info.mime||info.thumbmime||"image/jpeg";
           if(!mime.startsWith("image/"))continue;
           const description=String(meta.ImageDescription?.value||meta.ObjectName?.value||"").replace(/<[^>]*>/g," ").toLowerCase();
           const lower=(title+" "+description).toLowerCase();
-          const isInterior=/interior|dashboard|cockpit|cabin|seat|steering/.test(lower);
+          const isInterior=/interior|inside|dashboard|cockpit|cabin|seat|steering|instrument panel|driver/.test(lower);
           if(item.kind==="interior"&&!isInterior)continue;
           if(item.kind==="exterior"&&isInterior)continue;
           seen.add(title);
