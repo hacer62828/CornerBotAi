@@ -18,6 +18,7 @@ def arguments():
     parser.add_argument("--blend-out", required=True)
     parser.add_argument("--preview-out", required=True)
     parser.add_argument("--glb-out", required=True)
+    parser.add_argument("--image-mesh", default=None, help="Optional single-image reconstructed GLB mesh")
     return parser.parse_args(values)
 
 
@@ -833,6 +834,51 @@ def add_photo_collection(plan):
     if loaded==0: raise RuntimeError("None of the selected source photographs could be decoded as valid images")
     print("Photo gallery contains",loaded,"verified photographs")
 
+
+def import_reconstructed_mesh(mesh_path):
+    """Import an image-to-3D mesh, normalize it, and return its dimensions."""
+    path = Path(mesh_path)
+    if not path.is_file() or path.stat().st_size < 1024:
+        raise RuntimeError("Image-to-3D output mesh is missing or empty")
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    imported = [obj for obj in bpy.data.objects if obj not in before]
+    meshes = [obj for obj in imported if obj.type == "MESH" and len(obj.data.vertices)]
+    for obj in imported:
+        if obj not in meshes:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    if not meshes:
+        raise RuntimeError("Image-to-3D output contained no mesh geometry")
+    bpy.context.view_layer.update()
+    points = [obj.matrix_world @ Vector(corner) for obj in meshes for corner in obj.bound_box]
+    mins = [min(point[axis] for point in points) for axis in range(3)]
+    maxs = [max(point[axis] for point in points) for axis in range(3)]
+    dimensions = [maxs[i] - mins[i] for i in range(3)]
+    longest = max(dimensions)
+    if not math.isfinite(longest) or longest < 1e-5:
+        raise RuntimeError("Image-to-3D mesh has invalid dimensions")
+    scale = 4.8 / longest
+    root = bpy.data.objects.new("Image-to-3D reconstructed mesh", None)
+    bpy.context.collection.objects.link(root)
+    for obj in meshes:
+        world_matrix = obj.matrix_world.copy()
+        obj.parent = root
+        obj.matrix_world = world_matrix
+        obj.name = "Reconstructed geometry · " + obj.name[:54]
+        for polygon in obj.data.polygons:
+            polygon.use_smooth = True
+    root.scale = (scale, scale, scale)
+    root.location = (-((mins[0] + maxs[0]) * .5) * scale,
+                     -((mins[1] + maxs[1]) * .5) * scale,
+                     -mins[2] * scale)
+    bpy.context.view_layer.update()
+    normalized = [value * scale for value in dimensions]
+    print("Imported image-to-3D mesh with", sum(len(obj.data.vertices) for obj in meshes),
+          "vertices; normalized dimensions:", normalized)
+    return {"root": root, "dimensions": normalized}
+
+
+
 def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
@@ -847,19 +893,19 @@ def main():
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    photo_collection = bool(plan.get("photo_collection"))
-    city = False
-    vehicle = False
-    is_2018_s550 = False
-    is_ssc_aero = False
-    if photo_collection:
-        add_photo_collection(plan)
-    else:
-        vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
-        city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
-        vehicle = any(word in request_text for word in vehicle_words)
-        is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
-        is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
+    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
+    city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
+    vehicle = any(word in request_text for word in vehicle_words)
+    is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
+    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
+    image_mesh_info = None
+    if args.image_mesh:
+        try:
+            image_mesh_info = import_reconstructed_mesh(args.image_mesh)
+        except Exception as error:
+            print("Image-to-3D mesh import failed; using the vision-guided Blender geometry fallback:", str(error))
+    if image_mesh_info is None:
+        # Legacy photo-board jobs are routed to real geometry, never picture cards.
         if city:
             build_city(request_text)
         elif vehicle:
@@ -888,15 +934,13 @@ def main():
                     body_color = [1.0, 0.72, 0.025, 1.0]
                 build_2018_mustang_s550(body_color, request_text)
             else:
-                # Use the vision-derived vehicle profile for every car, including
-                # the SSC Aero; the dedicated shape remains a fallback only.
                 build_curved_car(body_color, plan.get("vehicle_profile"), request_text)
         else:
-            for spec in plan["objects"]:
+            for spec in plan.get("objects", []):
                 add_object(spec)
 
     floor = None
-    if plan.get("ground", True) and not plan.get("photo_collection"):
+    if plan.get("ground", True):
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if vehicle else -0.62))
         floor = bpy.context.object
         floor.name = "Studio ground"
@@ -910,10 +954,10 @@ def main():
         floor.data.materials.append(floor_material)
 
     camera_spec = plan.get("camera", {})
-    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
-    if plan.get("photo_collection"):
-        camera_location = [0,-24,4.15]
-        camera_target = [0,0,4.15]
+    if image_mesh_info:
+        dims = image_mesh_info["dimensions"]
+        camera_target = [0, 0, max(.35, dims[2] * .46)]
+        camera_location = [6.8, -8.8, max(2.5, dims[2] * 1.15)]
     elif city:
         camera_location = [58,-72,58]
         camera_target = [0,0,10]
@@ -921,8 +965,6 @@ def main():
         camera_location = [7.2,-9.4,4.0]
         camera_target = [0,0,.78]
     elif is_2018_s550:
-        # Fixed automotive three-quarter hero view: low enough to read the
-        # Mustang hood, grille, roofline and wheel stance in the square preview.
         camera_location = [7.4, -8.8, 3.65]
         camera_target = [0, 0, 0.82]
     else:
@@ -932,10 +974,7 @@ def main():
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
     camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.lens = 38 if plan.get("photo_collection") else (54 if (is_2018_s550 or is_ssc_aero) else 48)
-    if plan.get("photo_collection"):
-        camera.data.type = "ORTHO"
-        camera.data.ortho_scale = 14.5
+    camera.data.lens = 54 if (image_mesh_info or is_2018_s550 or is_ssc_aero) else 48
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
@@ -949,12 +988,8 @@ def main():
     scene.cycles.use_denoising = True
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.025
-    if plan.get("photo_collection"):
-        scene.render.resolution_x = 1200
-        scene.render.resolution_y = 900
-    else:
-        scene.render.resolution_x = 1024
-        scene.render.resolution_y = 1024
+    scene.render.resolution_x = 1024
+    scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
