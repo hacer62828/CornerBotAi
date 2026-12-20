@@ -4,9 +4,9 @@ import argparse, json, re, sys, urllib.parse, urllib.request
 from pathlib import Path
 
 UA = "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi; public 3D model importer)"
-STOP = {"make","create","build","model","generate","a","an","the","of","for","please","with","from","in","on","to","3d","realistic","high","quality","object","model"}
+STOP = {"make","create","build","model","generate","a","an","the","of","for","please","with","from","in","on","to","3d","realistic","high","quality","object","model","yellow","gold","blue","black","white","green","red","silver","grey","gray","orange","purple","pink","brown","realistic","detailed","detailedly","high","low","poly","quality"}
 CATEGORY_TERMS = {
-    "vehicle": ["car", "vehicle", "automobile", "truck", "motorcycle", "bus"],
+    "vehicle": ["car", "vehicle", "automobile", "truck", "motorcycle", "bus", "ssc", "ferrari", "porsche", "lamborghini", "bugatti", "mustang", "bmw", "audi", "toyota", "honda", "nissan", "tesla", "mercedes", "koenigsegg", "mclaren", "ultimate", "aero"],
     "architecture": ["building", "house", "architecture", "room", "bridge"],
     "furniture": ["furniture", "chair", "table", "sofa", "desk", "bed"],
     "animal": ["animal", "creature", "bird", "fish", "mammal"],
@@ -53,10 +53,28 @@ def download(url, dest):
     if len(data)<16 or len(data)>200*1024*1024: raise RuntimeError("Model file size is outside allowed limits")
     if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
     Path(dest).write_bytes(data)
-def search_3dassets(query):
-    url="https://3dassets.dev/api/v1/assets?"+urllib.parse.urlencode({"q":query,"sort":"relevance","limit":50})
-    payload=get_json(url)
-    items=flatten_items(payload)
+def search_3dassets(query, category):
+    category_queries = {
+        "vehicle": ["car","vehicle","automobile"],
+        "architecture": ["building","architecture","house"],
+        "furniture": ["furniture","chair","table"],
+        "animal": ["animal","creature"],
+        "nature": ["plant","tree","nature"],
+        "space": ["spacecraft","rocket","satellite"],
+        "electronics": ["electronics","computer","device"],
+        "general": []
+    }
+    query_variants = [query] + [query+" "+term for term in category_queries.get(category,[])]
+    items_by_slug={}
+    for search_query in query_variants:
+        url="https://3dassets.dev/api/v1/assets?"+urllib.parse.urlencode({"q":search_query,"sort":"relevance","limit":50})
+        try:
+            for item in flatten_items(get_json(url)):
+                slug=item.get("slug") or item.get("id") or item.get("name")
+                if slug: items_by_slug[str(slug)]=item
+        except Exception as error:
+            print("3DAssets.dev category query failed:",search_query,str(error)[:160])
+    items=list(items_by_slug.values())
     candidates=[]
     for item in items:
         slug=item.get("slug") or item.get("id")
@@ -153,7 +171,7 @@ def main():
     print("Searching 3DAssets.dev and Poly Haven without sign-in.")
     results=[]
     providers = [
-        ("3DAssets.dev",lambda:search_3dassets(query)),
+        ("3DAssets.dev",lambda:search_3dassets(query,category)),
         ("Poly Haven",lambda:search_polyhaven(query)),
         ("Smithsonian 3D",lambda:search_smithsonian(query)),
         ("NASA 3D Resources",lambda:search_nasa(query,category))
