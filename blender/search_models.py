@@ -7,6 +7,7 @@ UA = "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi; public 3D mode
 STOP = {"make","create","build","model","generate","a","an","the","of","for","please","with","from","in","on","to","3d","realistic","high","quality","object","model","yellow","gold","blue","black","white","green","red","silver","grey","gray","orange","purple","pink","brown","realistic","detailed","detailedly","high","low","poly","quality"}
 CATEGORY_TERMS = {
     "vehicle": ["car", "vehicle", "automobile", "truck", "motorcycle", "bus", "ssc", "ferrari", "porsche", "lamborghini", "bugatti", "mustang", "bmw", "audi", "toyota", "honda", "nissan", "tesla", "mercedes", "koenigsegg", "mclaren", "ultimate", "aero"],
+    "environment": ["city", "cities", "beach", "beaches", "environment", "scene", "landscape", "street", "streets", "downtown", "skyline", "urban", "coast", "coastal", "coastline", "island", "terrain", "forest", "desert", "mountain", "park", "village", "town", "suburb", "harbor", "harbour"],
     "architecture": ["building", "house", "architecture", "room", "bridge"],
     "furniture": ["furniture", "chair", "table", "sofa", "desk", "bed"],
     "animal": ["animal", "creature", "bird", "fish", "mammal"],
@@ -49,8 +50,11 @@ def is_restricted_asset(item):
 
 def category_for(query):
     q=set(tokens(query))
+    # Place and scene requests must search environment assets, not incidental objects.
+    if q.intersection(set(CATEGORY_TERMS["environment"])):
+        return "environment"
     for category, terms in CATEGORY_TERMS.items():
-        if category!="general" and q.intersection(terms): return category
+        if category not in ("general","environment") and q.intersection(terms): return category
     return "general"
 def download(url, dest):
     if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
@@ -87,6 +91,7 @@ def flatten_items(payload):
 def search_3dassets(query, category):
     category_queries = {
         "vehicle": ["car","vehicle","automobile"],
+        "environment": ["city","beach","environment","landscape","urban","coastal"],
         "architecture": ["building","architecture","house"],
         "furniture": ["furniture","chair","table"],
         "animal": ["animal","creature"],
@@ -198,12 +203,108 @@ def search_mint(query):
             "sourceNote":"Existing catalog GLB asset; not a custom model generated for this request."}))
     return candidates
 
+
+def search_3d_asset_server(query, category):
+    """Search a public no-login aggregator covering many model libraries."""
+    core_tokens=list(dict.fromkeys(tokens(query)))
+    core_query=" ".join(core_tokens)
+    variants=[query,core_query] if core_query else [query]
+    if category=="environment":
+        q=set(core_tokens)
+        if q.intersection({"city","cities","urban","downtown","skyline"}):
+            variants.extend(["city environment","urban city scene","city street environment"])
+        if q.intersection({"beach","beaches","coast","coastal","coastline"}):
+            variants.extend(["beach environment","coastal landscape","tropical beach scene"])
+        if q.intersection({"landscape","terrain","island","forest","desert","mountain"}):
+            variants.extend(["natural environment scene","landscape environment"])
+    variants=list(dict.fromkeys(v.strip() for v in variants if v.strip()))
+    assets_by_id={}
+    for variant in variants[:4]:
+        url="https://3d.shep.bot/v1/search?"+urllib.parse.urlencode({
+            "q":variant,"type":"model","free":"true","downloadable":"true","limit":40
+        })
+        try:
+            payload=get_json(url)
+            for item in payload.get("results",[]) if isinstance(payload,dict) else []:
+                if isinstance(item,dict) and item.get("id"):
+                    assets_by_id[item["id"]]=item
+        except Exception as error:
+            print("3D Asset Server search failed:",variant,str(error)[:180])
+    ranked=[]
+    for item in assets_by_id.values():
+        if item.get("type")!="model" or item.get("downloadable") is not True:
+            continue
+        if (item.get("price") or {}).get("free") is not True:
+            continue
+        license_info=item.get("license") or {}
+        license_name=str(license_info.get("name","")).strip()
+        license_key=license_name.lower().replace(" ","").replace("_","-")
+        cc0=license_key.startswith("cc0")
+        cc_by=("cc-by" in license_key or "creativecommonsattribution" in license_key)
+        if not (cc0 or cc_by) or license_info.get("commercialUse") is False:
+            continue
+        if cc_by and license_info.get("commercialUse") is not True:
+            continue
+        identity={"title":item.get("title",""),"tags":item.get("tags",[]),"categories":item.get("categories",[])}
+        identity_tokens=set(tokens(searchable_text(identity)))
+        requested=set(core_tokens)
+        matched=requested & identity_tokens
+        if not matched:
+            continue
+        coverage=len(matched)/max(1,len(requested))
+        remote_score=float(item.get("score") or 0)
+        # Semantic rank is used only after a requested identity term appears in title/tags.
+        score=max(coverage,min(1.0,remote_score*0.82))
+        ranked.append((score,item))
+    ranked.sort(key=lambda pair:pair[0],reverse=True)
+    candidates=[]
+    for score,item in ranked[:10]:
+        asset_id=str(item["id"])
+        detail_url="https://3d.shep.bot/v1/assets/"+urllib.parse.quote(asset_id,safe=":")
+        try:
+            detail=get_json(detail_url)
+        except Exception as error:
+            print("3D Asset Server details unavailable:",asset_id,str(error)[:140])
+            continue
+        if not isinstance(detail,dict):
+            continue
+        license_info=detail.get("license") or item.get("license") or {}
+        license_name=str(license_info.get("name","")).strip()
+        license_key=license_name.lower().replace(" ","").replace("_","-")
+        cc0=license_key.startswith("cc0")
+        cc_by=("cc-by" in license_key or "creativecommonsattribution" in license_key)
+        if not (cc0 or cc_by) or license_info.get("commercialUse") is False:
+            continue
+        files=detail.get("files") or []
+        glb_files=[file for file in files if isinstance(file,dict)
+                   and str(file.get("format","")).lower()=="glb"
+                   and not file.get("requiresAuth",False)]
+        if not glb_files:
+            continue
+        download_url="https://3d.shep.bot/v1/assets/"+urllib.parse.quote(asset_id,safe=":")+"/download?format=glb"
+        provider=str(detail.get("provider") or item.get("provider") or "Public library")
+        attribution=" (attribution required)" if license_info.get("attributionRequired") else ""
+        candidates.append((score,{
+            "source":"3D Asset Server / "+provider,
+            "title":detail.get("title") or item.get("title") or asset_id,
+            "assetPage":detail.get("url") or item.get("url") or "https://3d.shep.bot/search",
+            "downloadUrl":download_url,
+            "license":license_name+attribution,
+            "author":detail.get("author") or item.get("author"),
+            "description":detail.get("description") or item.get("description",""),
+            "sourceProvider":provider,
+            "attributionRequired":bool(license_info.get("attributionRequired")),
+            "sourceNote":"Searched through the public 3D Asset Server; original source geometry is downloaded."
+        }))
+    return candidates
+
 def search_open_source_registry(query, category):
     """Search a public registry whose project-level licence and asset URLs are explicit."""
     projects=get_json("https://raw.githubusercontent.com/ToxSam/open-source-3D-assets/main/data/projects.json")
     if not isinstance(projects,list): return []
     category_terms={
         "vehicle":["vehicle","transport","transit","aircraft"],
+        "environment":["environment","city","urban","landscape","coast","beach","terrain","village","town"],
         "architecture":["architecture","building","house"],
         "furniture":["furniture","interior","room"],
         "animal":["animal","creature","nature"],
@@ -318,7 +419,8 @@ def main():
         ("3DAssets.dev",lambda:search_3dassets(query,category)),
         ("Poly Haven",lambda:search_polyhaven(query)),
         ("Mint CC0 3D Library",lambda:search_mint(query)),
-        ("Open Source 3D Asset Registry",lambda:search_open_source_registry(query,category))
+        ("Open Source 3D Asset Registry",lambda:search_open_source_registry(query,category)),
+        ("3D Asset Server (28+ public libraries)",lambda:search_3d_asset_server(query,category))
     ]
     for name,fn in providers:
         try:
