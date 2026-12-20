@@ -165,6 +165,11 @@ function validateScene(plan, allowEmptyObjects = false) {
     if (typeof bevel !== "number" || bevel < 0 || bevel > 0.5) throw new Error("Invalid bevel");
     if (item.type === "text" && (typeof item.text !== "string" || !item.text.trim())) throw new Error("Text object needs text");
   }
+  // Reject primitive-only blockouts instead of presenting them as finished models.
+  // Every category must contain at least one continuous/structured solid.
+  if (!plan.objects.some(item => ["loft", "mesh", "extrusion", "lathe"].includes(item.type))) {
+    throw new Error("The scene planner returned only primitive blockout geometry. It must create a continuous loft, extrusion, lathed solid, or custom mesh for the main form.");
+  }
   const profile = plan.vehicle_profile;
   if (profile && typeof profile === "object") {
     // Vehicle station profiles describe tapered body surfaces. Low supercars
@@ -371,7 +376,7 @@ async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=
     console.warn("Scene plan was invalid; making one bounded repair attempt:", firstError);
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
       messages: [
-        { role: "system", content: SCENE_PROMPT + "\nThe previous response was invalid. Re-examine the supplied real reference photos and return one complete valid JSON scene plan. Use fewer, better-described components if necessary. Return JSON only." },
+        { role: "system", content: SCENE_PROMPT + "\nThe previous response was invalid or too primitive. Re-examine the supplied real reference photos. The primary form MUST be represented by at least one valid loft, extrusion, lathe, or closed custom mesh; primitive-only blockouts are not accepted. Use fewer, better connected components if necessary. Return one complete valid JSON scene plan only." },
         { role: "user", content: [...content, { type: "text", text: "Repair the model plan for this exact request: " + prompt + ". Return the complete scene JSON only." }] }
       ],
       max_tokens: 5000,
