@@ -247,8 +247,11 @@ jobs:
               return 1
             fi
           }
+          gzip -9 -c /tmp/cornerbot-project.blend > /tmp/cornerbot-project.blend.gz
+          echo "Blender project size: $(du -h /tmp/cornerbot-project.blend | cut -f1)"
+          echo "Compressed Blender project size: $(du -h /tmp/cornerbot-project.blend.gz | cut -f1)"
           upload_asset preview /tmp/cornerbot-preview.png
-          upload_asset blend /tmp/cornerbot-project.blend
+          upload_asset blend-gzip /tmp/cornerbot-project.blend.gz
           upload_asset glb /tmp/cornerbot-model.glb
 
           set +e
