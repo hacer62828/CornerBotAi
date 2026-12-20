@@ -7,7 +7,39 @@ import sys
 from pathlib import Path
 
 import bpy
+import bmesh
 from mathutils import Vector
+
+
+def fit_camera_to_model(camera, fallback_target):
+    bounds_min = Vector((float("inf"), float("inf"), float("inf")))
+    bounds_max = Vector((float("-inf"), float("-inf"), float("-inf")))
+    found = False
+    for obj in bpy.context.scene.objects:
+        if obj.name == "Studio ground" or obj.type not in {"MESH", "CURVE", "FONT"}:
+            continue
+        try:
+            corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+        except Exception:
+            continue
+        for corner in corners:
+            found = True
+            for axis in range(3):
+                bounds_min[axis] = min(bounds_min[axis], corner[axis])
+                bounds_max[axis] = max(bounds_max[axis], corner[axis])
+    if not found:
+        return Vector(fallback_target)
+    target = (bounds_min + bounds_max) * 0.5
+    radius = max((bounds_max - bounds_min).length * 0.5, 0.5)
+    direction = camera.location - Vector(fallback_target)
+    if direction.length < 0.001:
+        direction = Vector((1.0, -1.3, 0.9))
+    direction.normalize()
+    half_fov = max(camera.data.angle * 0.5, math.radians(8))
+    distance = radius / max(math.sin(half_fov), 0.08) * 1.22
+    camera.location = target + direction * distance
+    camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
+    return target
 
 
 def arguments():
@@ -101,89 +133,181 @@ def make_material(spec, palette=None):
     return material
 
 
-def add_object(spec, palette=None):
-    kind = spec["type"]
-    location = spec["location"]
-    rotation = [math.radians(value) for value in spec["rotation_degrees"]]
-    name = spec["name"]
+def _cross_section_point(axis, along, half_a, half_b, angle, offset_a=0.0, offset_b=0.0, exponent=2.0):
+    c, s = math.cos(angle), math.sin(angle)
+    a = math.copysign(abs(c) ** (2.0 / exponent), c) * half_a + offset_a
+    b = math.copysign(abs(s) ** (2.0 / exponent), s) * half_b + offset_b
+    if axis == "x":
+        return (along, a, b)
+    if axis == "y":
+        return (a, along, b)
+    return (a, b, along)
 
-    if kind == "cube":
-        bpy.ops.mesh.primitive_cube_add(size=1, location=location)
-    elif kind == "cylinder":
-        bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.5, depth=1, location=location)
-    elif kind == "sphere":
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=0.5, location=location)
-    elif kind == "cone":
-        bpy.ops.mesh.primitive_cone_add(vertices=48, radius1=0.5, radius2=0.0, depth=1, location=location)
-    elif kind == "torus":
-        bpy.ops.mesh.primitive_torus_add(major_segments=48, minor_segments=16, location=location)
-    elif kind == "plane":
-        bpy.ops.mesh.primitive_plane_add(size=1, location=location)
-    elif kind == "text":
-        bpy.ops.object.text_add(location=location)
-        bpy.context.object.data.body = spec["text"]
-        bpy.context.object.data.extrude = 0.01
-        bpy.context.object.data.bevel_depth = 0.002
+
+def _mesh_object(name, vertices, faces, smooth=False):
+    mesh = bpy.data.meshes.new(name + " geometry")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    if bm.faces:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    if smooth:
+        for polygon in mesh.polygons:
+            polygon.use_smooth = True
+    return obj
+
+
+def _build_loft(spec):
+    axis, sections = spec.get("axis", "z"), spec["sections"]
+    segments = 32
+    exponent = 2.0 + 2.2 * float(spec.get("roundness", 0.65))
+    vertices, faces = [], []
+    for section in sections:
+        along, half_a, half_b = section[:3]
+        offset_a = section[3] if len(section) > 3 else 0.0
+        offset_b = section[4] if len(section) > 4 else 0.0
+        for j in range(segments):
+            angle = 2.0 * math.pi * j / segments
+            vertices.append(_cross_section_point(axis, along, half_a, half_b, angle, offset_a, offset_b, exponent))
+    for ring in range(len(sections) - 1):
+        for j in range(segments):
+            current = ring * segments + j
+            next_ring = (ring + 1) * segments
+            faces.append((current, ring * segments + (j + 1) % segments,
+                          next_ring + (j + 1) % segments, next_ring + j))
+    faces.append(tuple(reversed(range(segments))))
+    last = (len(sections) - 1) * segments
+    faces.append(tuple(last + j for j in range(segments)))
+    return _mesh_object(spec["name"], vertices, faces, smooth=True)
+
+
+def _build_extrusion(spec):
+    axis, outline = spec.get("axis", "z"), spec["outline"]
+    half_depth, count, vertices = float(spec["depth"]) * 0.5, len(outline), []
+    for depth in (-half_depth, half_depth):
+        for a, b in outline:
+            if axis == "x":
+                vertices.append((depth, a, b))
+            elif axis == "y":
+                vertices.append((a, depth, b))
+            else:
+                vertices.append((a, b, depth))
+    faces = [tuple(reversed(range(count))), tuple(count + i for i in range(count))]
+    for i in range(count):
+        nxt = (i + 1) % count
+        faces.append((i, nxt, count + nxt, count + i))
+    return _mesh_object(spec["name"], vertices, faces, smooth=False)
+
+
+def _build_lathe(spec):
+    axis, profile = spec.get("axis", "z"), spec["profile"]
+    segments, vertices, faces = int(spec.get("segments", 48)), [], []
+    for along, radius in profile:
+        for j in range(segments):
+            angle = 2.0 * math.pi * j / segments
+            a, b = radius * math.cos(angle), radius * math.sin(angle)
+            if axis == "x":
+                vertices.append((along, a, b))
+            elif axis == "y":
+                vertices.append((a, along, b))
+            else:
+                vertices.append((a, b, along))
+    for ring in range(len(profile) - 1):
+        for j in range(segments):
+            a = ring * segments + j
+            b = ring * segments + (j + 1) % segments
+            c = (ring + 1) * segments + (j + 1) % segments
+            d = (ring + 1) * segments + j
+            faces.append((a, b, c, d))
+    faces.append(tuple(reversed(range(segments))))
+    last = (len(profile) - 1) * segments
+    faces.append(tuple(last + j for j in range(segments)))
+    return _mesh_object(spec["name"], vertices, faces, smooth=True)
+
+
+def add_object(spec, palette=None):
+    kind, location, name = spec["type"], spec["location"], spec["name"]
+    rotation = [math.radians(value) for value in spec["rotation_degrees"]]
+    if kind == "loft":
+        obj = _build_loft(spec)
+    elif kind == "extrusion":
+        obj = _build_extrusion(spec)
+    elif kind == "lathe":
+        obj = _build_lathe(spec)
     elif kind == "mesh":
-        mesh = bpy.data.meshes.new(str(spec.get("name", "Custom mesh")) + " geometry")
-        mesh.from_pydata(spec["vertices"], [], spec["faces"])
-        mesh.update()
-        obj = bpy.data.objects.new(str(spec.get("name", "Custom mesh")), mesh)
-        bpy.context.collection.objects.link(obj)
+        obj = _mesh_object(name, spec["vertices"], spec["faces"], smooth=bool(spec.get("smooth", False)))
     elif kind == "curve":
-        data = bpy.data.curves.new(str(spec.get("name", "Custom curve")) + " path", "CURVE")
-        data.dimensions = "3D"
-        data.resolution_u = 24
-        data.bevel_depth = float(spec.get("bevel_depth", 0.015))
-        data.bevel_resolution = 5
+        data = bpy.data.curves.new(name + " path", "CURVE")
+        data.dimensions, data.resolution_u = "3D", 24
+        data.bevel_depth, data.bevel_resolution = float(spec.get("bevel_depth", 0.015)), 5
         spline = data.splines.new("BEZIER")
         spline.bezier_points.add(len(spec["points"]) - 1)
         for point, coordinate in zip(spline.bezier_points, spec["points"]):
             point.co = coordinate
-            point.handle_left_type = "AUTO"
-            point.handle_right_type = "AUTO"
-        obj = bpy.data.objects.new(str(spec.get("name", "Custom curve")), data)
+            point.handle_left_type = point.handle_right_type = "AUTO"
+        obj = bpy.data.objects.new(name, data)
         bpy.context.collection.objects.link(obj)
     else:
-        raise ValueError("Unsupported geometry component")
+        if kind == "cube":
+            bpy.ops.mesh.primitive_cube_add(size=1, location=location)
+        elif kind == "cylinder":
+            bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=0.5, depth=1, location=location)
+        elif kind == "sphere":
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=0.5, location=location)
+        elif kind == "cone":
+            bpy.ops.mesh.primitive_cone_add(vertices=64, radius1=0.5, radius2=0.0, depth=1, location=location)
+        elif kind == "torus":
+            bpy.ops.mesh.primitive_torus_add(major_segments=64, minor_segments=24, location=location)
+        elif kind == "plane":
+            bpy.ops.mesh.primitive_plane_add(size=1, location=location)
+        elif kind == "text":
+            bpy.ops.object.text_add(location=location)
+            bpy.context.object.data.body = spec["text"]
+            bpy.context.object.data.extrude = 0.01
+            bpy.context.object.data.bevel_depth = 0.002
+        obj = bpy.context.object
 
-    obj = bpy.context.object if kind not in {"mesh", "curve"} else obj
     obj.name = name
-    role = (spec.get("material") or {}).get("role")
-    if role in {"primary","secondary","tertiary"}: obj["cornerbot_color_role"] = role
+    # Always apply transforms to mesh/curve objects too; previously their
+    # location field was silently ignored, displacing custom components.
+    obj.location = location
     obj.rotation_euler = rotation
-    # Normalize scale again at the renderer boundary. Old queued jobs and
-    # plans created before the Worker-side repair can still reach this script.
     raw_scale = spec.get("scale", [1.0, 1.0, 1.0])
     if isinstance(raw_scale, (int, float)):
         raw_scale = [raw_scale, raw_scale, raw_scale]
     if not isinstance(raw_scale, (list, tuple)):
         raw_scale = [1.0, 1.0, 1.0]
     safe_scale = []
-    for axis in range(3):
+    for axis_index in range(3):
         try:
-            value = float(raw_scale[axis])
+            value = float(raw_scale[axis_index])
         except (IndexError, TypeError, ValueError):
             value = 1.0
         if not math.isfinite(value) or value == 0:
             value = 1.0
         safe_scale.append(max(0.01, min(100.0, abs(value))))
     obj.scale = safe_scale
+    material_spec = spec.get("material") or {}
+    role = material_spec.get("role")
+    if role in {"primary", "secondary", "tertiary"}:
+        obj["cornerbot_color_role"] = role
     obj.data.materials.append(make_material(spec, palette))
-
-    if float(spec.get("bevel", 0)) > 0 and obj.type == "MESH":
-        modifier = obj.modifiers.new(name="Soft edges", type="BEVEL")
-        modifier.width = float(spec.get("bevel", 0))
-        modifier.segments = 6
-        if hasattr(modifier, "affect"):
-            modifier.affect = "EDGES"
+    bevel_width = float(spec.get("bevel", 0))
+    if bevel_width > 0 and obj.type == "MESH":
+        modifier = obj.modifiers.new(name="Manufactured edge radii", type="BEVEL")
+        modifier.width = bevel_width
+        modifier.segments = 5
         normals = obj.modifiers.new(name="Weighted corner normals", type="WEIGHTED_NORMAL")
         normals.keep_sharp = True
-
     if obj.type == "MESH" and kind in {"sphere", "cylinder", "cone", "torus"}:
         for face in obj.data.polygons:
             face.use_smooth = True
-
     return obj
 
 
@@ -878,55 +1002,17 @@ def main():
                 datablocks.remove(block)
 
     request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
-    vehicle_words = ("car","mustang","vehicle","automobile","coupe","sports car","truck","sedan","suv","pickup","convertible","ssc","ultimate aero","aero tt","nissan","volvo","bmw","audi","toyota","honda","mercedes","porsche","ferrari","lamborghini","hyundai","kia","mazda","subaru","tesla","lexus","skoda","škoda","renault","peugeot","opel","fiat")
-    city = any(word in request_text for word in ("city","skyline","skyscraper","downtown","urban district","cityscape","metropolis"))
-    vehicle = any(word in request_text for word in vehicle_words)
-    is_2018_s550 = "mustang" in request_text and ("2018" in request_text or "s550" in request_text)
-    is_ssc_aero = ("ssc" in request_text and ("ultimate aero" in request_text or "aero tt" in request_text)) or "ultimate aero tt" in request_text
 
-    # Import the real downloaded photographs into Blender before constructing
-    # the mesh. The visual planner has already converted their shapes/details
-    # into the vehicle_profile and scene plan; Blender's modeling script uses
-    # that data to build editable geometry, not image planes.
+    # Every category follows one reference-derived geometry pipeline.
+    # No hardcoded car or city blockout builder is selected.
     reference_collection = add_reference_images(args.reference_images)
-    if vehicle and (reference_collection is None or len(reference_collection.objects) == 0):
-        raise RuntimeError("Vehicle rendering requires at least one real reference photo loaded into Blender.")
-    if vehicle and not is_2018_s550 and not is_ssc_aero and not plan.get("vehicle_profile"):
-        raise RuntimeError("Vehicle scene has no photo-derived vehicle_profile; refusing to build generic fallback geometry.")
-
-    if city:
-        build_city(request_text)
-    elif vehicle:
-        selected_primary = plan.get("palette", {}).get("primary")
-        body_color = selected_primary or [0.82, 0.035, 0.018, 1.0]
-        if selected_primary is None:
-            if "yellow" in request_text or "gold" in request_text:
-                body_color = [1.0, 0.62, 0.015, 1.0]
-            elif "blue" in request_text:
-                body_color = [0.025, 0.12, 0.72, 1.0]
-            elif "black" in request_text:
-                body_color = [0.018, 0.022, 0.028, 1.0]
-            elif "white" in request_text:
-                body_color = [0.88, 0.9, 0.92, 1.0]
-            elif "green" in request_text:
-                body_color = [0.025, 0.34, 0.07, 1.0]
-            elif "red" in request_text:
-                body_color = [0.72, 0.018, 0.012, 1.0]
-            else:
-                for spec in plan.get("objects", []):
-                    color = spec.get("material", {}).get("color")
-                    if color and len(color) >= 3:
-                        body_color = color
-                        break
-        if is_2018_s550:
-            if selected_primary is None and "yellow" not in request_text and "gold" not in request_text:
-                body_color = [1.0, 0.72, 0.025, 1.0]
-            build_2018_mustang_s550(body_color, request_text, plan.get("palette"))
-        else:
-            build_curved_car(body_color, plan.get("vehicle_profile"), request_text, plan.get("palette"))
-    else:
-        for spec in plan.get("objects", []):
-            add_object(spec, plan.get("palette"))
+    if reference_collection is None or len(reference_collection.objects) == 0:
+        raise RuntimeError("The Blender job has no real reference photos available.")
+    planned_objects = plan.get("objects", [])
+    if not isinstance(planned_objects, list) or not planned_objects:
+        raise RuntimeError("The scene plan contains no editable geometry components.")
+    for spec in planned_objects:
+        add_object(spec, plan.get("palette"))
 
     # Reference photos are temporary viewport guides only. Delete them before
     # camera setup, render, save and GLB export so the project contains geometry.
@@ -934,7 +1020,7 @@ def main():
 
     floor = None
     if plan.get("ground", True):
-        bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, 0.0 if vehicle else -0.62))
+        bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.02))
         floor = bpy.context.object
         floor.name = "Studio ground"
         floor_material = bpy.data.materials.new(name="Studio ground material")
@@ -947,23 +1033,13 @@ def main():
         floor.data.materials.append(floor_material)
 
     camera_spec = plan.get("camera", {})
-    if city:
-        camera_location = [58,-72,58]
-        camera_target = [0,0,10]
-    elif is_ssc_aero:
-        camera_location = [7.2,-9.4,4.0]
-        camera_target = [0,0,.78]
-    elif is_2018_s550:
-        camera_location = [7.4, -8.8, 3.65]
-        camera_target = [0, 0, 0.82]
-    else:
-        camera_location = camera_spec.get("location", [7, -9, 7])
-        camera_target = camera_spec.get("target", [0, 0, 0.72] if vehicle else [0, 0, 0])
+    camera_location = camera_spec.get("location", [7, -9, 7])
+    camera_target = camera_spec.get("target", [0, 0, 0])
     bpy.ops.object.camera_add(location=camera_location)
     camera = bpy.context.object
     camera.name = "Corner Bot camera"
-    camera.rotation_euler = (Vector(camera_target) - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.lens = 54 if (is_2018_s550 or is_ssc_aero) else 48
+    camera.data.lens = 50
+    camera_target = fit_camera_to_model(camera, camera_target)
     bpy.context.scene.camera = camera
 
     add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
