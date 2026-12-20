@@ -142,7 +142,7 @@ def add_object(spec):
     else:
         raise ValueError("Unsupported geometry component")
 
-    obj = bpy.context.object
+    obj = bpy.context.object if kind not in {"mesh", "curve"} else obj
     obj.name = name
     obj.rotation_euler = rotation
     # Normalize scale again at the renderer boundary. Old queued jobs and
