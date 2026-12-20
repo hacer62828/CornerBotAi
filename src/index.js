@@ -356,7 +356,7 @@ async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=
   await onProgress("building_scene");
   const result = await env.AI.run(REFERENCE_VISION_MODEL, {
     messages: [
-      { role: "system", content: SCENE_PROMPT + " Reference images are supplied in the user message. Use them to infer geometry and distinctive design features for any requested object. Use editable custom mesh and curve components for detailed geometry. For vehicles include a vehicle_profile object with body_stations, cabin_stations, wheel_x_positions, wheel_radius, and wheel_width. Do not return code. Return valid JSON only." },
+      { role: "system", content: SCENE_PROMPT + " Reference images are supplied in the user message. Use them to infer geometry and distinctive design features for any requested object. Use editable loft, extrusion, lathe, custom mesh and curve components for detailed geometry in every category. Do not create a vehicle_profile or rely on preset vehicle geometry; describe the vehicle entirely through the shared geometry components. Do not return code. Return valid JSON only." },
       { role: "user", content }
     ],
     max_tokens: 6000,
