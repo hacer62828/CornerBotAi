@@ -28,7 +28,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.10"
-          cache: pip
 
       - name: Fetch scene and download source image
         id: source
@@ -131,46 +130,6 @@ jobs:
           blender --background --python blender/render_scene.py -- "${BLENDER_ARGS[@]}"
 
           python - <<'PY'
-          import base64
-          import json
-          with open("/tmp/cornerbot-preview.png", "rb") as file:
-              preview = base64.b64encode(file.read()).decode("ascii")
-          with open("/tmp/cornerbot-project.blend", "rb") as file:
-              blend = base64.b64encode(file.read()).decode("ascii")
-          with open("/tmp/cornerbot-model.glb", "rb") as file:
-              glb = base64.b64encode(file.read()).decode("ascii")
-          with open("/tmp/cornerbot-payload.json", "w") as file:
-              json.dump({"previewPngBase64": preview, "blendFileBase64": blend, "glbFileBase64": glb}, file)
-          PY
-
-          set +e
-          status=$(curl --silent --show-error \
-            --retry 2 --max-time 120 \
-            --dump-header /tmp/cornerbot-upload-headers.txt \
-            --output /tmp/cornerbot-upload-response.txt \
-            --write-out "%{http_code}" \
-            -X POST \
-            -H "Authorization: Bearer $JOB_ID" \
-            -H "Content-Type: application/json" \
-            -H "User-Agent: curl/8.5.0" \
-            --data-binary @/tmp/cornerbot-payload.json \
-            "$API_BASE/internal/blender/jobs/$JOB_ID/result")
-          curl_exit=$?
-          set -e
-
-          echo "Upload HTTP status: $status"
-          echo "Upload curl exit code: $curl_exit"
-          echo "--- Upload response headers ---"
-          cat /tmp/cornerbot-upload-headers.txt || true
-          echo "--- Upload response body ---"
-          cat /tmp/cornerbot-upload-response.txt || true
-
-          if [ "$curl_exit" -ne 0 ] || [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
-            echo "Blender result upload failed."
-            exit 1
-          fi
-
-          python3 - <<'PY'
           import base64
           import json
           with open("/tmp/cornerbot-preview.png", "rb") as file:
