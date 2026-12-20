@@ -62,9 +62,9 @@ jobs:
           m=json.load(open("/tmp/cornerbot-model-source.json"))
           req=urllib.request.Request(m["downloadUrl"],headers={"User-Agent":"CornerBotAI/1.0","Accept":"model/gltf-binary, application/zip, application/octet-stream, */*"})
           with urllib.request.urlopen(req,timeout=90) as response:
-              data=response.read(128*1024*1024+1)
-          if len(data)>128*1024*1024:
-              raise SystemExit("Selected model download exceeded the 128 MiB limit.")
+              data=response.read(512*1024*1024+1)
+          if len(data)>512*1024*1024:
+              raise SystemExit("Selected model download exceeded the 512 MiB limit.")
           if data[:4]==b"glTF":
               model_data=data
           elif data[:2]==b"PK":
