@@ -16,9 +16,9 @@ CATEGORY_TERMS = {
     "electronics": ["computer", "phone", "electronics", "device", "camera"],
     "general": []
 }
-def get_json(url):
+def get_json(url, timeout=35):
     req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"application/json"})
-    with urllib.request.urlopen(req,timeout=35) as r:
+    with urllib.request.urlopen(req,timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 def tokens(s):
     # Model years are useful filters, but should not prevent a match when the
@@ -236,11 +236,11 @@ def search_3d_asset_server(query, category):
     if category=="environment":
         q=set(core_tokens)
         if q.intersection({"city","cities","urban","downtown","skyline"}):
-            variants.extend(["city environment","urban city scene","city street environment"])
+            variants.append("city environment")
         if q.intersection({"beach","beaches","coast","coastal","coastline"}):
-            variants.extend(["beach environment","coastal landscape","tropical beach scene"])
+            variants.append("beach environment")
         if q.intersection({"landscape","terrain","island","forest","desert","mountain"}):
-            variants.extend(["natural environment scene","landscape environment"])
+            variants.append("landscape environment")
     variants=list(dict.fromkeys(v.strip() for v in variants if v.strip()))
     assets_by_id={}
     for variant in variants[:4]:
@@ -248,7 +248,7 @@ def search_3d_asset_server(query, category):
             "q":variant,"type":"model","free":"true","downloadable":"true","limit":40
         })
         try:
-            payload=get_json(url)
+            payload=get_json(url,timeout=18)
             for item in payload.get("results",[]) if isinstance(payload,dict) else []:
                 if isinstance(item,dict) and item.get("id"):
                     assets_by_id[item["id"]]=item
@@ -282,11 +282,11 @@ def search_3d_asset_server(query, category):
         ranked.append((score,item))
     ranked.sort(key=lambda pair:pair[0],reverse=True)
     candidates=[]
-    for score,item in ranked[:10]:
+    for score,item in ranked[:6]:
         asset_id=str(item["id"])
         detail_url="https://3d.shep.bot/v1/assets/"+urllib.parse.quote(asset_id,safe=":")
         try:
-            detail=get_json(detail_url)
+            detail=get_json(detail_url,timeout=18)
         except Exception as error:
             print("3D Asset Server details unavailable:",asset_id,str(error)[:140])
             continue
