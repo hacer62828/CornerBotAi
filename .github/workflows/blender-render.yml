@@ -42,7 +42,10 @@ jobs:
             "$API_BASE/internal/blender/jobs/$JOB_ID/scene" \
             -o /tmp/cornerbot-scene.json
           MODEL_REQUEST=$(python3 -c 'import json; p=json.load(open("/tmp/cornerbot-scene.json")); print(p.get("request") or p.get("title") or "")')
-          python3 blender/search_models.py --request "$MODEL_REQUEST" --output /tmp/cornerbot-model-source.json --model /tmp/cornerbot-source-model.glb
+          if ! python3 blender/search_models.py --request "$MODEL_REQUEST" --output /tmp/cornerbot-model-source.json --model /tmp/cornerbot-source-model.glb 2>&1 | tee /tmp/cornerbot-model-search.log; then
+            tail -n 5 /tmp/cornerbot-model-search.log | tr '\n' ' ' > /tmp/cornerbot-failure.txt
+            exit 1
+          fi
           python3 - <<'PY'
           import json, os, re, urllib.request
           from pathlib import Path
@@ -218,9 +221,11 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           API_BASE: https://cornerbot-ai-api.hacer62828.workers.dev
         run: |
+          ERROR_MESSAGE=$(cat /tmp/cornerbot-failure.txt 2>/dev/null || echo "GitHub Actions Blender render failed. Check the workflow logs.")
+          ERROR_JSON=$(python3 -c 'import json,sys; print(json.dumps({"error":sys.argv[1]}))' "$ERROR_MESSAGE")
           curl --silent --show-error --max-time 20 \
             -X POST \
             -H "Authorization: Bearer $JOB_ID" \
             -H "Content-Type: application/json" \
-            -d '{"error":"GitHub Actions Blender render failed. Check the workflow logs."}' \
+            -d "$ERROR_JSON" \
             "$API_BASE/internal/blender/jobs/$JOB_ID/failed" || true
