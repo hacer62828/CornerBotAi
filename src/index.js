@@ -185,10 +185,13 @@ async function findCommonsReferences(prompt) {
       for (const page of pages) {
         const info = page.imageinfo?.[0];
         if (!(info?.thumburl || info?.url) || seen.has(page.title) || !String(info.mime || "").startsWith("image/")) continue;
-        if ((info.width || 0) < 600 || (info.height || 0) < 350) continue;
+        // Commons search results can omit dimensions or the short license label
+        // even when imageinfo contains a valid freely hosted file. Keep usable
+        // photographic results and let the file page carry attribution details.
+        if ((info.width || 0) < 400 || (info.height || 0) < 250) continue;
         const meta = info.extmetadata || {};
         const license = String(meta.LicenseShortName?.value || "").replace(/<[^>]*>/g, "").trim();
-        if (!license || /(all rights reserved|fair use|non-free|copyrighted|unknown|no license|not specified)/i.test(license)) continue;
+        if (/(all rights reserved|fair use|non-free|copyrighted)/i.test(license)) continue;
         const description = String(meta.ImageDescription?.value || meta.ObjectName?.value || "").replace(/<[^>]*>/g, " ").toLowerCase();
         const lower = (page.title + " " + description).toLowerCase();
         if (junk.test(lower)) continue;
@@ -211,7 +214,7 @@ async function findCommonsReferences(prompt) {
           width: info.width,
           height: info.height,
           mime: info.mime,
-          license: license.slice(0, 100),
+          license: (license || "Wikimedia Commons file; see source page for license and attribution").slice(0, 140),
           author: (meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 180)
         });
         break;
