@@ -68,11 +68,17 @@ def is_environment_asset(item, query):
                 identity[key] = item[key]
     found=set(tokens(searchable_text(identity)))
     requested=set(tokens(query))
-    scene_terms={"city","cities","beach","beaches","environment","scene","landscape","urban","coast","coastal","coastline","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park"}
+    place_terms={"city","cities","beach","beaches","coast","coastline"}
+    scene_terms={"environment","scene","landscape","urban","coastal","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park","cityscape"}
+    object_terms={"bus","car","truck","vehicle","dog","cat","animal","umbrella","chair","lamp","house","building","prop","character","person","boat","ship","fish","tree"}
     vehicle_terms=set(CATEGORY_TERMS["vehicle"])
     if found & vehicle_terms and not requested & vehicle_terms:
         return False
-    return bool(found & scene_terms)
+    if found & scene_terms:
+        return True
+    # A bare "City" or "Beach" catalogue title can be a complete scene, but
+    # "City Bus" or "Beach Umbrella" is only an individual prop.
+    return bool(found & place_terms) and not bool(found & object_terms)
 
 def download(url, dest):
     if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
