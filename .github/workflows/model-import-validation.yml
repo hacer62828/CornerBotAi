@@ -105,7 +105,7 @@ jobs:
           print("Converted 3DBAG features:", len(document["CityObjects"]), "objects and", len(document["vertices"]), "vertices")
           PY
 
-      - name: Validate expanded car, city and DriveMaster arena sources
+      - name: Validate expanded car and city sources
         run: |
           python3 - <<'PY'
           import sys, pathlib
