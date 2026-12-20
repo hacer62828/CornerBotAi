@@ -92,12 +92,16 @@ jobs:
           print("NASA ISS results:", len(nasa))
           assert any("international space station" in a["title"].lower() for _, a in nasa), nasa
           city = search_models.search_3dbag_cityjson("city", "environment")
-          assert city and city[0][1]["format"] == "cityjson", city
+          assert city and city[0][1]["format"] == "cityjson_api", city
           assert city[0][1]["license"] == "CC BY 4.0", city
           assert "3DBAG" in city[0][1]["attribution"], city
           score, asset = city[0]
           search_models.download(asset["downloadUrl"], "/tmp/city-source.city.json", asset["format"])
+          document = search_models.json.loads(pathlib.Path("/tmp/city-source.city.json").read_text())
+          assert document["type"] == "CityJSON", document.keys()
+          assert document["CityObjects"] and document["vertices"], "3DBAG API returned no usable geometry"
           print("Validated CityJSON source:", asset["title"], "|", asset["license"])
+          print("Converted 3DBAG features:", len(document["CityObjects"]), "objects and", len(document["vertices"]), "vertices")
           PY
 
       - name: Import CityJSON city tile into Blender
