@@ -261,23 +261,6 @@ async function findCommonsPhotoCollection(prompt) {
 }
 async function makeReferenceScenePlan(env, prompt, existing) {
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|ssc|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
-  const isSscRequest = /\bssc\b|ultimate\s+aero|aero\s+tt/i.test(prompt);
-  // The renderer contains a dedicated, deterministic Ultimate Aero TT builder.
-  // Do not let an unreliable generated profile or malformed primitive list
-  // block this known vehicle from reaching Blender.
-  if (isSscRequest) {
-    return validateScene({
-      title: "SSC Ultimate Aero TT",
-      description: "Dedicated SSC Ultimate Aero TT hypercar scene with built-in proportions, aero details and cabin.",
-      objects: [],
-      camera: { location: [7, -9, 4], target: [0, 0, 0.8] },
-      background_color: [0.018, 0.022, 0.03, 1],
-      ground: true,
-      request: prompt,
-      references: [],
-      referenceImageCount: 0
-    }, true);
-  }
   let references = [];
   try { references = await findCommonsReferences(prompt); }
   catch (error) { console.warn("Reference search unavailable; continuing with visual planner:", error); }
@@ -418,13 +401,20 @@ async function createBlenderJob(request, env) {
   if (body.projectId) existing = await env.BLENDER_KV.get("projects/" + projectId + "/scene.json", "json");
   let plan;
   try {
-    const photos=await findCommonsPhotoCollection(prompt);
-    if(!photos.length)throw new Error("No suitable openly licensed photographs were found. Try the exact object name, model and year.");
-    plan={title:prompt.slice(0,100),description:"Real exterior and interior photographs arranged as image objects in Blender.",objects:[],camera:{location:[0,-20,4.2],target:[0,0,4]},background_color:[0.012,0.016,0.024,1],ground:false,request:prompt,photo_collection:true,photos};
-  }catch(error){console.error("Real-world photo collection failed",error);const detail=error instanceof Error?error.message:String(error);return json({error:{message:"Photo collection failed: "+detail.slice(0,500)}},422);}
+    // Search real photos, send them to the vision model, and build a geometric
+    // scene plan from their shapes and details. Photos are never Blender output.
+    plan = await makeReferenceScenePlan(env, prompt, existing);
+    if (!plan || plan.photo_collection || !Array.isArray(plan.objects)) {
+      throw new Error("Reference vision did not return a valid 3D scene plan.");
+    }
+  } catch (error) {
+    console.error("Reference-based 3D scene planning failed:", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    return json({ error: { message: "3D model planning failed: " + detail.slice(0, 500) } }, 422);
+  }
   const jobId = crypto.randomUUID();
   const job = {
-    id: jobId, projectId, status: "queued", title: plan.title, prompt,
+    id: jobId, projectId, status: "queued", title: plan.title || prompt.slice(0, 100), prompt,
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
   };
   await env.BLENDER_KV.put("scenes/" + jobId, JSON.stringify(plan), { expirationTtl: 60 * 60 * 24 * 14 });
@@ -452,7 +442,7 @@ async function createBlenderJob(request, env) {
       throw new Error("GitHub Actions rejected workflow dispatch (HTTP " + dispatch.status + "): " + detail.slice(0, 350));
     }
   } catch (error) {
-    const detail = String(error?.message || error || "Unknown dispatch error").replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 500);
+    const detail = String(error?.message || error || "Unknown dispatch error").replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]").slice(0, 500);
     await writeJob(env, { ...job, status: "failed", error: detail });
     console.error("GitHub Actions dispatch failed:", detail);
     return json({ error: { message: detail } }, 502);
