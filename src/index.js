@@ -193,10 +193,7 @@ async function findCommonsReferences(prompt,onProgress=async()=>{}) {
   const searches = [...new Set([
     query,
     query + " side view",
-    query + " front view",
-    query + " rear view",
-    query + " detail",
-    query + " interior"
+    query + " detail"
   ].filter(Boolean))];
   const found = [];
   const seen = new Set();
@@ -327,70 +324,18 @@ async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=
   try {
     plan = validateScene(parseSceneJson(result), isVehicleRequest);
   } catch (firstError) {
-    console.warn("Initial scene response was not usable; retrying with strict JSON instructions:", firstError);
-    // Fallback to a plain-text prompt. Some inference paths can return an
-    // empty completion for multimodal messages; a text-only retry keeps the
-    // request usable instead of repeating the same empty response.
+    console.warn("Scene plan was invalid; making one bounded repair attempt:", firstError);
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
       messages: [
-        {
-          role: "system",
-          content: SCENE_PROMPT + "\nThe previous response was empty or invalid. Re-examine the attached reference photos and create a complete scene plan that follows their actual proportions and details. Return exactly one valid JSON object matching the schema. Do not use markdown or explanations. Include vehicle_profile for every vehicle."
-        },
-        {
-          role: "user",
-          content: [...content, { type: "text", text: "Retry the same request using the attached reference photos. Correct the earlier response and return only the complete JSON scene plan." }]
-        }
+        { role: "system", content: SCENE_PROMPT + "\nThe previous response was invalid. Re-examine the supplied real reference photos and return one complete valid JSON scene plan. Use fewer, better-described components if necessary. Return JSON only." },
+        { role: "user", content: [...content, { type: "text", text: "Repair the model plan for this exact request: " + prompt + ". Return the complete scene JSON only." }] }
       ],
-      max_tokens: 4096,
-      temperature: 0.1,
+      max_tokens: 5000,
+      temperature: 0.05,
       chat_template_kwargs: { enable_thinking: false },
       response_format: { type: "json_object" }
     });
-    try {
-      plan = validateScene(parseSceneJson(retry), isVehicleRequest);
-    } catch (retryError) {
-      console.warn("Text-only scene retry was malformed; requesting a compact JSON repair:", retryError);
-      const repair = await env.AI.run(REFERENCE_VISION_MODEL, {
-        messages: [
-          {
-            role: "system",
-            content: SCENE_PROMPT + "\\nReturn a compact, complete, syntactically valid JSON scene plan. Keep city scenes to 12-20 objects and short object names. Every array and object must be closed. Do not include markdown, comments, trailing commas, or explanations. Output valid JSON only."
-          },
-          {
-            role: "user",
-            content: "Create a valid scene plan for this request: " + prompt + "\\nThe previous response was malformed. Ignore it and produce a fresh compact plan. Existing scene: " + JSON.stringify(existing || null)
-          }
-        ],
-        max_tokens: 6000,
-        temperature: 0,
-        chat_template_kwargs: { enable_thinking: false },
-        response_format: { type: "json_object" }
-      });
-      try {
-        plan = validateScene(parseSceneJson(repair), isVehicleRequest);
-      } catch (repairError) {
-        console.warn("Compact scene response was malformed; asking the model to correct its exact JSON:", repairError);
-        const malformedText = extractModelText(repair).slice(0, 18000);
-        const corrected = await env.AI.run(REFERENCE_VISION_MODEL, {
-          messages: [
-            {
-              role: "system",
-              content: "You are a strict JSON syntax repair tool. Return only one corrected valid JSON object. Preserve the scene content and all numeric values. Fix missing commas, brackets, braces, quotes, and trailing commas. Do not add markdown or explanations. The schema requires title, description, objects array, camera object, background_color array, and ground boolean."
-            },
-            {
-              role: "user",
-              content: "The following scene JSON failed to parse with this error: " + repairError.message + "\\nCorrect this exact response without changing its intended scene: \\n" + malformedText
-            }
-          ],
-          max_tokens: 6000,
-          temperature: 0,
-          chat_template_kwargs: { enable_thinking: false },
-          response_format: { type: "json_object" }
-        });
-        plan = validateScene(parseSceneJson(corrected), isVehicleRequest);
-      }
-    }
+    plan = validateScene(parseSceneJson(retry), isVehicleRequest);
   }
   if (isVehicleRequest && !plan.vehicle_profile) {
     const retry = await env.AI.run(REFERENCE_VISION_MODEL, {
@@ -416,9 +361,8 @@ async function makeReferenceScenePlan(env, prompt, existing, onProgress=async()=
   }
   plan.request = prompt;
   plan.references = references.map(({ title, pageUrl, license, author }) => ({ title, pageUrl, license, author }));
-  // Keep the real image URLs for the Blender runner. Blender imports these as
-  // temporary viewport guides while its Python modeling script builds meshes.
-  // The guides are removed before the final .blend and GLB are saved.
+  // Keep the real image URLs for the Blender runner. The reference photos are
+  // imported as viewport guides and retained in the editable .blend project.
   plan.model_reference_images = references
     .filter(reference => typeof reference.imageUrl === "string" && reference.imageUrl.startsWith("https://"))
     .map(({ title, imageUrl, pageUrl }) => ({ title, imageUrl, pageUrl }));
