@@ -57,16 +57,40 @@ jobs:
           Path("/tmp/cornerbot-model-source.json").write_text(json.dumps(manifest),encoding="utf-8")
           PY
             python3 - <<'PY'
-          import json, urllib.request
+          import io, json, urllib.request, zipfile
           from pathlib import Path
           m=json.load(open("/tmp/cornerbot-model-source.json"))
-          req=urllib.request.Request(m["downloadUrl"],headers={"User-Agent":"CornerBotAI/1.0"})
-          with urllib.request.urlopen(req,timeout=90) as r:
-              data=r.read(128*1024*1024+1)
-          if len(data)<12 or len(data)>128*1024*1024 or data[:4]!=b"glTF":
-              raise SystemExit("Selected result did not return a valid GLB file.")
-          Path("/tmp/cornerbot-source-model.glb").write_bytes(data)
-          print("Downloaded exact user-selected model:",m.get("title"),"bytes:",len(data))
+          req=urllib.request.Request(m["downloadUrl"],headers={"User-Agent":"CornerBotAI/1.0","Accept":"model/gltf-binary, application/zip, application/octet-stream, */*"})
+          with urllib.request.urlopen(req,timeout=90) as response:
+              data=response.read(128*1024*1024+1)
+          if len(data)>128*1024*1024:
+              raise SystemExit("Selected model download exceeded the 128 MiB limit.")
+          if data[:4]==b"glTF":
+              model_data=data
+          elif data[:2]==b"PK":
+              try:
+                  with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                      choices=[entry for entry in archive.infolist() if not entry.is_dir() and entry.filename.lower().endswith(".glb")]
+                      if not choices:
+                          raise SystemExit("Selected asset ZIP contained no GLB file. Files: "+", ".join(x.filename for x in archive.infolist()[:12]))
+                      choices.sort(key=lambda x:(x.file_size,x.filename),reverse=True)
+                      if choices[0].file_size>256*1024*1024:
+                          raise SystemExit("Extracted GLB exceeded the 256 MiB limit.")
+                      model_data=archive.read(choices[0])
+              except zipfile.BadZipFile as error:
+                  raise SystemExit("Selected asset returned an invalid ZIP bundle: "+str(error))
+          elif data.lstrip().startswith(b"{"):
+              try:
+                  detail=json.loads(data.decode("utf-8"))
+              except Exception:
+                  detail={}
+              raise SystemExit("3D Asset Server could not provide this GLB: "+str(detail.get("error") or detail.get("message") or data[:300].decode("utf-8","replace")))
+          else:
+              raise SystemExit("Selected result returned an unsupported file (header "+repr(data[:16])+", "+str(len(data))+" bytes), not GLB or ZIP.")
+          if len(model_data)<12 or model_data[:4]!=b"glTF":
+              raise SystemExit("The selected download did not contain a valid GLB binary.")
+          Path("/tmp/cornerbot-source-model.glb").write_bytes(model_data)
+          print("Downloaded exact user-selected model:",m.get("title"),"bytes:",len(model_data))
           PY
           else
             if ! python3 blender/search_models.py --request "$MODEL_REQUEST" --output /tmp/cornerbot-model-source.json --model /tmp/cornerbot-source-model.glb 2>&1 | tee /tmp/cornerbot-model-search.log; then
