@@ -9,7 +9,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   render:
@@ -233,39 +233,61 @@ jobs:
               json.dump({"uploadedAssets": True, "sourceModel": source_summary}, file)
           PY
 
-          upload_asset() {
-            local name="$1" path="$2" status
-            status=$(curl --silent --show-error --retry 2 --max-time 180 \
-              --output "/tmp/cornerbot-upload-$name-response.txt" --write-out "%{http_code}" \
-              -X POST -H "Authorization: Bearer $JOB_ID" \
-              -H "Content-Type: application/octet-stream" -H "X-CornerBot-Asset: $name" \
-              --data-binary "@$path" "$API_BASE/internal/blender/jobs/$JOB_ID/result")
-            echo "$name upload HTTP status: $status"
-            cat "/tmp/cornerbot-upload-$name-response.txt" || true
-            if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
-              echo "$name upload failed."
-              return 1
-            fi
-          }
-          gzip -9 -c /tmp/cornerbot-project.blend > /tmp/cornerbot-project.blend.gz
-          echo "Blender project size: $(du -h /tmp/cornerbot-project.blend | cut -f1)"
-          echo "Compressed Blender project size: $(du -h /tmp/cornerbot-project.blend.gz | cut -f1)"
-          upload_asset preview /tmp/cornerbot-preview.png
-          upload_asset blend-gzip /tmp/cornerbot-project.blend.gz
-          upload_asset glb /tmp/cornerbot-model.glb
+          python - <<'PY'
+          import json
+          with open("/tmp/cornerbot-model-source.json", encoding="utf-8") as file:
+              source = json.load(file)
+          source_summary = {key: source.get(key) for key in ("source", "title", "assetPage", "license", "matchScore", "format", "attribution", "sourceProvider", "sourceNote") if source.get(key) is not None}
+          with open("/tmp/cornerbot-payload.json", "w") as file:
+              json.dump({"sourceModel": source_summary}, file)
+          PY
 
-          set +e
+      - name: Publish project files to a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cornerbot-${{ inputs.job_id }}
+          name: Corner Bot project ${{ inputs.job_id }}
+          draft: false
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            /tmp/cornerbot-project.blend
+            /tmp/cornerbot-preview.png
+            /tmp/cornerbot-model.glb
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Finalize Blender project
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          API_BASE: https://cornerbot-ai-api.hacer62828.workers.dev
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="cornerbot-$JOB_ID"
+          python3 - <<'PY'
+          import json, os
+          repo=os.environ["GITHUB_REPOSITORY"]
+          tag="cornerbot-"+os.environ["JOB_ID"]
+          base="https://github.com/"+repo+"/releases/download/"+tag+"/"
+          payload=json.load(open("/tmp/cornerbot-payload.json"))
+          payload["releaseTag"]=tag
+          payload["assets"]={
+              "blend":base+"cornerbot-project.blend",
+              "preview":base+"cornerbot-preview.png",
+              "gltf":base+"cornerbot-model.glb"
+          }
+          json.dump(payload,open("/tmp/cornerbot-finalize.json","w"))
+          PY
           status=$(curl --silent --show-error --retry 2 --max-time 60 \
-            --dump-header /tmp/cornerbot-upload-headers.txt \
             --output /tmp/cornerbot-upload-response.txt --write-out "%{http_code}" \
             -X POST -H "Authorization: Bearer $JOB_ID" \
-            -H "Content-Type: application/json" --data-binary @/tmp/cornerbot-payload.json \
+            -H "Content-Type: application/json" --data-binary @/tmp/cornerbot-finalize.json \
             "$API_BASE/internal/blender/jobs/$JOB_ID/result")
-          curl_exit=$?
-          set -e
           echo "Finalize HTTP status: $status"
           cat /tmp/cornerbot-upload-response.txt || true
-          if [ "$curl_exit" -ne 0 ] || [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
             echo "Blender result finalization failed."
             exit 1
           fi
