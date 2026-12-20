@@ -23,6 +23,8 @@ def tokens(s):
     # Model years are useful filters, but should not prevent a match when the
     # published mesh is named by its make/model rather than its model year.
     raw = re.findall(r"[a-z0-9]+",str(s).lower())
+    # Normalize common plural forms so "cars" and "car" are comparable.
+    raw = [("car" if x=="cars" else "vehicle" if x=="vehicles" else "truck" if x=="trucks" else "bus" if x=="buses" else x) for x in raw]
     return [x for x in raw if x not in STOP and len(x)>1 and not (x.isdigit() and len(x)==4)]
 def searchable_text(value):
     if isinstance(value,dict):
@@ -33,8 +35,9 @@ def searchable_text(value):
 def score_asset(query, item):
     q=list(dict.fromkeys(tokens(query)))
     if not q: return 0
-    fields=("name","title","slug","description","summary","category","tags","keywords")
-    hay=" ".join(searchable_text(item.get(k,"")) for k in fields)
+    # Include nested metadata/attributes too: many public asset registries put
+    # their useful type labels there instead of in the top-level description.
+    hay=searchable_text(item)
     found=set(tokens(hay))
     matched=[t for t in q if t in found]
     # Score the actual model identity terms, not filler or year tokens.
@@ -173,9 +176,16 @@ def search_mint(query):
     """Search Mint's public CC0 GLB catalog; no account or API key required."""
     catalog=get_json("https://raw.githubusercontent.com/mintdotgg/free-3d-models/main/catalog.json")
     candidates=[]
+    generic_vehicle_terms={"car","vehicle","automobile","truck","motorcycle","bus","sports","sport","supercar","race","racing","coupe","sedan","suv","pickup","convertible"}
+    requested=set(tokens(query))
+    specific=requested-generic_vehicle_terms
     for item in catalog if isinstance(catalog,list) else []:
         if not isinstance(item,dict) or is_restricted_asset(item): continue
         score=score_asset(query,item)
+        # For a generic vehicle request, use the catalogue's explicit "cars"
+        # category. Do not apply this fallback to named makes/models.
+        if category_for(query)=="vehicle" and not specific and item.get("category")=="cars":
+            score=max(score,0.67)
         if score < 0.5: continue
         url=item.get("glbUrl")
         if not isinstance(url,str) or not url.startswith("https://cdn.mint.gg/"):
@@ -213,10 +223,14 @@ def search_open_source_registry(query, category):
         score=(len(q & p_tokens)/len(q)) if q else 0
         if any(term in text_blob for term in category_terms.get(category,[])):
             score += 0.25
+        # Vehicle collections often describe themselves as transit, transport,
+        # or futuristic systems rather than explicitly saying "vehicle".
+        if category=="vehicle" and any(term in text_blob for term in ("transit","transport","automotive","car","vehicle")):
+            score += 0.35
         ranked.append((score,project))
     ranked.sort(key=lambda pair:pair[0],reverse=True)
     candidates=[]
-    for _,project in ranked[:6]:
+    for _,project in ranked[:40]:
         path=project.get("asset_data_file")
         if not isinstance(path,str) or not path.startswith("assets/") or ".." in path:
             continue
