@@ -102,7 +102,7 @@ def search_3dassets(query, category):
         license_text=json.dumps(license_info).lower()
         # 3DAssets.dev documents every published asset as CC0 1.0. Keep this
         # source-specific rule explicit; never infer a licence for other sites.
-        if "3dassets.dev" not in "https://3dassets.dev" or ("cc0" not in license_text and "public domain" not in license_text):
+        if license_text and "cc0" not in license_text and "public domain" not in license_text:
             continue
         file_url=merged.get("cdnUrl") or merged.get("downloadUrl") or merged.get("modelUrl")
         if not file_url: continue
