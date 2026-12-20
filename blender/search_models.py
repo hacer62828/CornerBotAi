@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Search public, no-login 3D libraries and download a licensed GLB model."""
+import argparse, json, re, sys, urllib.parse, urllib.request
+from pathlib import Path
+
+UA = "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi; public 3D model importer)"
+STOP = {"make","create","build","model","generate","a","an","the","of","for","please","with","from","in","on","to","3d","realistic","high","quality","object","model"}
+CATEGORY_TERMS = {
+    "vehicle": ["car", "vehicle", "automobile", "truck", "motorcycle", "bus"],
+    "architecture": ["building", "house", "architecture", "room", "bridge"],
+    "furniture": ["furniture", "chair", "table", "sofa", "desk", "bed"],
+    "animal": ["animal", "creature", "bird", "fish", "mammal"],
+    "nature": ["plant", "tree", "flower", "rock", "nature"],
+    "space": ["spacecraft", "rocket", "satellite", "planet", "astronaut"],
+    "electronics": ["computer", "phone", "electronics", "device", "camera"],
+    "general": []
+}
+def get_json(url):
+    req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=35) as r:
+        return json.loads(r.read().decode("utf-8"))
+def tokens(s):
+    return [x for x in re.findall(r"[a-z0-9]+",str(s).lower()) if x not in STOP and len(x)>1]
+def flatten_items(payload):
+    if isinstance(payload,list): return payload
+    if isinstance(payload,dict):
+        for key in ("assets","results","items","data"):
+            value=payload.get(key)
+            if isinstance(value,list): return value
+            if isinstance(value,dict):
+                if isinstance(value.get("assets"),list): return value["assets"]
+                return [{"slug":k,**v} for k,v in value.items() if isinstance(v,dict)]
+    return []
+def score_asset(query, item):
+    q=tokens(query)
+    if not q: return 0
+    hay=" ".join(str(item.get(k,"")) for k in ("name","title","slug","description","category","tags","keywords"))
+    found=set(tokens(hay))
+    exact=sum(1 for t in q if t in found)
+    return exact/len(set(q))
+def category_for(query):
+    q=set(tokens(query))
+    for category, terms in CATEGORY_TERMS.items():
+        if category!="general" and q.intersection(terms): return category
+    return "general"
+def download(url, dest):
+    if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
+    req=urllib.request.Request(url,headers={"User-Agent":UA})
+    with urllib.request.urlopen(req,timeout=90) as r:
+        final=urllib.parse.urlsplit(r.geturl())
+        if final.scheme!="https": raise RuntimeError("Unsafe model download redirect")
+        data=r.read(200*1024*1024+1)
+    if len(data)<16 or len(data)>200*1024*1024: raise RuntimeError("Model file size is outside allowed limits")
+    if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
+    Path(dest).write_bytes(data)
+def search_3dassets(query):
+    url="https://3dassets.dev/api/v1/assets?"+urllib.parse.urlencode({"q":query,"sort":"relevance","limit":50})
+    payload=get_json(url)
+    items=flatten_items(payload)
+    candidates=[]
+    for item in items:
+        slug=item.get("slug") or item.get("id")
+        if not slug: continue
+        detail=item
+        if not item.get("cdnUrl") and not item.get("downloadUrl"):
+            try: detail=get_json("https://3dassets.dev/api/v1/assets/"+urllib.parse.quote(str(slug),safe=""))
+            except Exception: pass
+        merged={**item,**(detail if isinstance(detail,dict) else {})}
+        license_info=merged.get("license","CC0 1.0 Universal")
+        license_text=json.dumps(license_info).lower()
+        if "cc0" not in license_text and "public domain" not in license_text: continue
+        file_url=merged.get("cdnUrl") or merged.get("modelUrl") or merged.get("downloadUrl")
+        if not file_url: continue
+        candidates.append((score_asset(query,merged),{
+            "source":"3DAssets.dev","title":merged.get("name") or merged.get("title") or str(slug),
+            "assetPage":"https://3dassets.dev/assets/"+str(slug),
+            "downloadUrl":file_url,"license":"CC0 1.0 Universal",
+            "description":merged.get("description","")
+        }))
+    return candidates
+def search_polyhaven(query):
+    payload=get_json("https://api.polyhaven.com/assets?type=models")
+    candidates=[]
+    items=payload.items() if isinstance(payload,dict) else []
+    for slug,meta in items:
+        if not isinstance(meta,dict): continue
+        merged={"slug":slug,**meta}
+        score=score_asset(query,merged)
+        if score<0.5: continue
+        try:
+            files=get_json("https://api.polyhaven.com/files/"+urllib.parse.quote(slug,safe=""))
+        except Exception: continue
+        urls=[]
+        def walk(node):
+            if isinstance(node,dict):
+                url=node.get("url")
+                if isinstance(url,str) and url.lower().split("?")[0].endswith(".glb"): urls.append(url)
+                for value in node.values(): walk(value)
+            elif isinstance(node,list):
+                for value in node: walk(value)
+        walk(files)
+        if urls:
+            candidates.append((score,{"source":"Poly Haven","title":meta.get("name",slug),
+                "assetPage":"https://polyhaven.com/a/"+slug,"downloadUrl":urls[0],
+                "license":"CC0 1.0 Universal","description":meta.get("description","")}))
+    return candidates
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--request",required=True)
+    p.add_argument("--output",default="/tmp/cornerbot-model-source.json")
+    p.add_argument("--model",default="/tmp/cornerbot-source-model.glb")
+    args=p.parse_args()
+    query=args.request.strip()
+    category=category_for(query)
+    print("Model search category:",category)
+    print("Searching 3DAssets.dev and Poly Haven without sign-in.")
+    results=[]
+    for name,fn in (("3DAssets.dev",search_3dassets),("Poly Haven",search_polyhaven)):
+        try:
+            found=fn(query)
+            print(name,"candidates:",len(found))
+            results.extend(found)
+        except Exception as e:
+            print(name,"search unavailable:",str(e)[:250])
+    results.sort(key=lambda x:x[0],reverse=True)
+    # Strictly require most of the identifying words. Never substitute a vaguely related asset.
+    if not results or results[0][0] < 0.67:
+        raise SystemExit("No sufficiently close, openly licensed downloadable 3D model was found. No generated substitute was created.")
+    score,selected=results[0]
+    print("Selected:",selected["title"],"from",selected["source"],"match score",round(score,3))
+    download(selected["downloadUrl"],args.model)
+    selected.update({"matchScore":round(score,3),"category":category,"localPath":args.model,"format":"glb"})
+    Path(args.output).write_text(json.dumps(selected,indent=2),encoding="utf-8")
+    print("Downloaded original GLB:",args.model)
+if __name__=="__main__": main()
