@@ -96,7 +96,6 @@ jobs:
       - name: Reconstruct a real mesh from the source image
         id: reconstruction
         if: steps.source.outputs.available == 'true'
-        continue-on-error: true
         timeout-minutes: 25
         env:
           OMP_NUM_THREADS: "2"
