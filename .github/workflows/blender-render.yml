@@ -24,7 +24,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y blender curl python3-numpy build-essential cmake
 
-      - name: Fetch scene and download temporary Blender modeling photos
+      - name: Validate model search and Blender scripts
+        run: |
+          python3 -m py_compile blender/search_models.py blender/render_scene.py
+          blender --background --python-expr "import bpy; print('Blender GLTF importer available:', hasattr(bpy.ops.import_scene, 'gltf'))"
+
+      - name: Search public 3D libraries and prepare Blender input
         id: source
         env:
           JOB_ID: ${{ inputs.job_id }}
@@ -58,7 +63,7 @@ jobs:
           # Independent backup search: if the Worker did not persist reference
           # URLs, repeat Commons' documented generator=search + imageinfo query
           # here rather than immediately aborting the render.
-          if not references:
+          if not references and not Path("/tmp/cornerbot-model-source.json").is_file():
               seed = re.sub(
                   r"\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\b",
                   " ", str(plan.get("request", ""))
