@@ -54,6 +54,24 @@ jobs:
           print("Selected vehicle asset:", source["title"], "| source:", source["source"])
           PY
 
+      - name: Smoke-test city and beach environment search
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "blender")
+          import search_models as search
+          assert search.category_for("make a city") == "environment"
+          assert search.category_for("make a beach") == "environment"
+          assert search.is_environment_asset({"title": "City Environment Scene"}, "city")
+          assert not search.is_environment_asset({"title": "City Bus"}, "city")
+          assert not search.is_environment_asset({"title": "Cute Dog", "description": "in a city"}, "city")
+          for query in ("city", "beach"):
+              results = search.search_3d_asset_server(query, "environment")
+              print(query, "environment candidates:", len(results))
+              for score, asset in results[:5]:
+                  print(" -", round(score, 3), asset["title"], "|", asset["source"], "|", asset["license"])
+          PY
+
       - name: Import original GLB into Blender
         run: |
           blender --background --python-expr "import bpy; bpy.ops.import_scene.gltf(filepath='/tmp/source.glb'); meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']; print('Imported mesh objects:', len(meshes)); assert meshes"
