@@ -81,6 +81,7 @@ jobs:
           python3 - <<'PY'
           import sys
           sys.path.insert(0, "blender")
+          import pathlib
           import search_models
           objects = search_models.search_three_ws("furniture", "furniture")
           print("three.ws furniture results:", len(objects))
