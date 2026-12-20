@@ -183,7 +183,7 @@ jobs:
               glb = base64.b64encode(file.read()).decode("ascii")
           with open("/tmp/cornerbot-model-source.json", encoding="utf-8") as file:
               source = json.load(file)
-          source_summary = {key: source.get(key) for key in ("source", "title", "assetPage", "license", "matchScore")}
+          source_summary = {key: source.get(key) for key in ("source", "title", "assetPage", "license", "matchScore", "format", "attribution", "sourceProvider", "sourceNote") if source.get(key) is not None}
           with open("/tmp/cornerbot-payload.json", "w") as file:
               json.dump({"previewPngBase64": preview, "blendFileBase64": blend, "glbFileBase64": glb, "sourceModel": source_summary}, file)
           PY
