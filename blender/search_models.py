@@ -69,16 +69,18 @@ def is_environment_asset(item, query):
     found=set(tokens(searchable_text(identity)))
     requested=set(tokens(query))
     place_terms={"city","cities","beach","beaches","coast","coastline"}
-    scene_terms={"environment","scene","landscape","urban","coastal","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park","cityscape"}
-    object_terms={"bus","car","truck","vehicle","dog","cat","animal","umbrella","chair","lamp","house","building","prop","character","person","boat","ship","fish","tree"}
+    scene_terms={"environment","scene","landscape","urban","coastal","island","terrain","forest","desert","mountain","village","town","skyline","downtown","suburb","harbor","harbour","park","cityscape","block","district","complex","neighborhood","neighbourhood","lagoon"}
+    object_terms={"bus","car","truck","vehicle","dog","cat","animal","umbrella","chair","lamp","streetlight","pole","pennant","banner","sign","signpost","hut","house","building","tower","prop","item","character","person","boat","ship","fish","tree","ball","bat","stool","bench","mailbox","hydrant","planter","statue","sculpture"}
     vehicle_terms=set(CATEGORY_TERMS["vehicle"])
     if found & vehicle_terms and not requested & vehicle_terms:
         return False
     if found & scene_terms:
         return True
-    # A bare "City" or "Beach" catalogue title can be a complete scene, but
-    # "City Bus" or "Beach Umbrella" is only an individual prop.
-    return bool(found & place_terms) and not bool(found & object_terms)
+    # A bare city/beach listing can be an environment. A named standalone
+    # prop that merely contains the word "city" or "beach" is not a scene.
+    if found & object_terms:
+        return False
+    return bool(found & place_terms)
 
 def download(url, dest, format="glb"):
     if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
