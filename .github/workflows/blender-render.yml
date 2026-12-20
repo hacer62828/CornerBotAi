@@ -49,7 +49,11 @@ jobs:
           plan = json.loads(Path("/tmp/cornerbot-scene.json").read_text())
           url = plan.get("model_image_url")
           if not url:
-              print("No suitable source image was attached; Blender will use its geometry fallback.")
+              request_text = " ".join(str(plan.get(key, "")) for key in ("request", "title", "description")).lower()
+              vehicle_terms = ("car", "mustang", "vehicle", "automobile", "coupe", "sports car", "truck", "sedan", "suv", "pickup", "convertible", "ssc", "ferrari", "porsche", "bmw", "audi", "toyota", "honda", "mercedes", "nissan", "tesla")
+              if any(term in request_text for term in vehicle_terms):
+                  raise SystemExit("No source photograph was found for this vehicle. Refusing to report a procedural fallback as image-to-3D reconstruction.")
+              print("No source image attached; non-vehicle geometry fallback is allowed.")
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                   out.write("available=false\\n")
               raise SystemExit(0)
