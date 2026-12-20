@@ -20,24 +20,25 @@ def get_json(url):
     with urllib.request.urlopen(req,timeout=35) as r:
         return json.loads(r.read().decode("utf-8"))
 def tokens(s):
-    return [x for x in re.findall(r"[a-z0-9]+",str(s).lower()) if x not in STOP and len(x)>1]
-def flatten_items(payload):
-    if isinstance(payload,list): return payload
-    if isinstance(payload,dict):
-        for key in ("assets","results","items","data"):
-            value=payload.get(key)
-            if isinstance(value,list): return value
-            if isinstance(value,dict):
-                if isinstance(value.get("assets"),list): return value["assets"]
-                return [{"slug":k,**v} for k,v in value.items() if isinstance(v,dict)]
-    return []
+    # Model years are useful filters, but should not prevent a match when the
+    # published mesh is named by its make/model rather than its model year.
+    raw = re.findall(r"[a-z0-9]+",str(s).lower())
+    return [x for x in raw if x not in STOP and len(x)>1 and not (x.isdigit() and len(x)==4)]
+def searchable_text(value):
+    if isinstance(value,dict):
+        return " ".join(searchable_text(v) for v in value.values())
+    if isinstance(value,(list,tuple)):
+        return " ".join(searchable_text(v) for v in value)
+    return str(value or "")
 def score_asset(query, item):
-    q=tokens(query)
+    q=list(dict.fromkeys(tokens(query)))
     if not q: return 0
-    hay=" ".join(str(item.get(k,"")) for k in ("name","title","slug","description","category","tags","keywords"))
+    fields=("name","title","slug","description","summary","category","tags","keywords")
+    hay=" ".join(searchable_text(item.get(k,"")) for k in fields)
     found=set(tokens(hay))
-    exact=sum(1 for t in q if t in found)
-    return exact/len(set(q))
+    matched=[t for t in q if t in found]
+    # Score the actual model identity terms, not filler or year tokens.
+    return len(matched)/len(q)
 def category_for(query):
     q=set(tokens(query))
     for category, terms in CATEGORY_TERMS.items():
@@ -64,7 +65,17 @@ def search_3dassets(query, category):
         "electronics": ["electronics","computer","device"],
         "general": []
     }
-    query_variants = [query] + [query+" "+term for term in category_queries.get(category,[])]
+    core_tokens = list(dict.fromkeys(tokens(query)))
+    core_query = " ".join(core_tokens)
+    # Search the full prompt, the model-name terms without year/color/filler,
+    # and broader category variants so a year suffix doesn't hide the model.
+    query_variants = [query]
+    if core_query and core_query.lower() != query.lower():
+        query_variants.append(core_query)
+    if len(core_tokens) >= 3:
+        query_variants.append(" ".join(core_tokens[:3]))
+    query_variants.extend(core_query+" "+term for term in category_queries.get(category,[]))
+    query_variants = list(dict.fromkeys(q.strip() for q in query_variants if q.strip()))
     items_by_slug={}
     for search_query in query_variants:
         url="https://3dassets.dev/api/v1/assets?"+urllib.parse.urlencode({"q":search_query,"sort":"relevance","limit":50})
@@ -83,17 +94,23 @@ def search_3dassets(query, category):
         if not item.get("cdnUrl") and not item.get("downloadUrl"):
             try: detail=get_json("https://3dassets.dev/api/v1/assets/"+urllib.parse.quote(str(slug),safe=""))
             except Exception: pass
+        # The API wraps individual asset records in {data: {...}}.
+        if isinstance(detail,dict) and isinstance(detail.get("data"),dict):
+            detail=detail["data"]
         merged={**item,**(detail if isinstance(detail,dict) else {})}
-        license_info=merged.get("license","CC0 1.0 Universal")
+        license_info=merged.get("license",{})
         license_text=json.dumps(license_info).lower()
-        if "cc0" not in license_text and "public domain" not in license_text: continue
-        file_url=merged.get("cdnUrl") or merged.get("modelUrl") or merged.get("downloadUrl")
+        # 3DAssets.dev documents every published asset as CC0 1.0. Keep this
+        # source-specific rule explicit; never infer a licence for other sites.
+        if "3dassets.dev" not in "https://3dassets.dev" or ("cc0" not in license_text and "public domain" not in license_text):
+            continue
+        file_url=merged.get("cdnUrl") or merged.get("downloadUrl") or merged.get("modelUrl")
         if not file_url: continue
         candidates.append((score_asset(query,merged),{
-            "source":"3DAssets.dev","title":merged.get("name") or merged.get("title") or str(slug),
-            "assetPage":"https://3dassets.dev/assets/"+str(slug),
+            "source":"3DAssets.dev","title":merged.get("title") or merged.get("name") or str(slug),
+            "assetPage":merged.get("url") or "https://3dassets.dev/assets/"+str(slug),
             "downloadUrl":file_url,"license":"CC0 1.0 Universal",
-            "description":merged.get("description","")
+            "description":merged.get("description") or merged.get("summary","")
         }))
     return candidates
 def search_polyhaven(query):
@@ -168,7 +185,7 @@ def main():
     query=args.request.strip()
     category=category_for(query)
     print("Model search category:",category)
-    print("Searching 3DAssets.dev and Poly Haven without sign-in.")
+    print("Searching public no-login model libraries:", category)
     results=[]
     providers = [
         ("3DAssets.dev",lambda:search_3dassets(query,category)),
@@ -184,9 +201,14 @@ def main():
         except Exception as e:
             print(name,"search unavailable:",str(e)[:250])
     results.sort(key=lambda x:x[0],reverse=True)
-    # Strictly require most of the identifying words. Never substitute a vaguely related asset.
+    print("Top model candidates:")
+    for candidate_score,candidate in results[:12]:
+        print(" -",round(candidate_score,3),candidate.get("title"),"|",candidate.get("source"),"|",candidate.get("assetPage"))
+    # Require a meaningful identity match. Never substitute a vaguely related asset.
     if not results or results[0][0] < 0.67:
-        raise SystemExit("No sufficiently close, openly licensed downloadable 3D model was found. No generated substitute was created.")
+        best = results[0][1].get("title") if results else "none"
+        best_score = round(results[0][0],3) if results else 0
+        raise SystemExit("No sufficiently close, openly licensed downloadable 3D model was found (best candidate: %s, match %.3f). No generated substitute was created." % (best,best_score))
     score,selected=results[0]
     print("Selected:",selected["title"],"from",selected["source"],"match score",round(score,3))
     download(selected["downloadUrl"],args.model)
