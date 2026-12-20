@@ -523,7 +523,7 @@ def build_ssc_ultimate_aero(color, request_text=""):
     bpy.ops.object.text_add(location=(2.455,-.085,.57),rotation=(math.radians(90),0,math.radians(90)))
     badge=bpy.context.object; badge.name="SSC nose badge"; badge.data.body="SSC"; badge.data.size=.075; badge.data.extrude=.002; badge.data.materials.append(alloy)
 
-def build_2018_mustang_s550(color, request_text=""):
+def build_2018_mustang_s550(color, request_text="", palette=None):
     """Build a recognizable 2018 S550 Mustang GT fastback with modern proportions."""
     paint=mat_new("S550 Triple Yellow Metallic",color,.72,.19)
     black=mat_new("Gloss black",(.008,.01,.014),.18,.24)
@@ -696,7 +696,7 @@ def build_2018_mustang_s550(color, request_text=""):
     # Twin broad satin-black over-the-top stripes. Their height follows the
     # sculpted center crown of each body section so they sit on the paint,
     # rather than floating above or cutting through the hood and fastback.
-    stripe_color=(.004,.006,.009)
+    stripe_color=tuple((palette or {}).get("secondary")[:3]) if (palette or {}).get("secondary") else (.004,.006,.009)
     import re
     stripe_names={"red":(.72,.018,.012),"blue":(.025,.12,.72),"black":(.018,.022,.028),"white":(.88,.9,.92),"yellow":(1.0,.62,.015),"green":(.025,.34,.07),"orange":(.95,.22,.025),"purple":(.28,.06,.55),"silver":(.55,.58,.62),"gold":(.72,.48,.08)}
     stripe_match=re.search(r"secondary\s+(?:color\s+)?(red|blue|black|white|yellow|green|orange|purple|silver|gold)",request_text)
@@ -897,30 +897,31 @@ def main():
     if city:
         build_city(request_text)
     elif vehicle:
-        body_color = plan.get("palette", {}).get("primary") or [0.82, 0.035, 0.018, 1.0]
-        if "yellow" in request_text or "gold" in request_text:
-            body_color = [1.0, 0.62, 0.015, 1.0]
-        elif "blue" in request_text:
-            body_color = [0.025, 0.12, 0.72, 1.0]
-        elif "black" in request_text:
-            body_color = [0.018, 0.022, 0.028, 1.0]
-        elif "white" in request_text:
-            body_color = [0.88, 0.9, 0.92, 1.0]
-        elif "green" in request_text:
-            body_color = [0.025, 0.34, 0.07, 1.0]
-        elif "red" in request_text:
-            body_color = [0.72, 0.018, 0.012, 1.0]
-        requested_color = any(word in request_text for word in ("yellow", "gold", "blue", "black", "white", "green", "red"))
-        if not requested_color:
-            for spec in plan.get("objects", []):
-                color = spec.get("material", {}).get("color")
-                if color and len(color) >= 3:
-                    body_color = color
-                    break
+        selected_primary = plan.get("palette", {}).get("primary")
+        body_color = selected_primary or [0.82, 0.035, 0.018, 1.0]
+        if selected_primary is None:
+            if "yellow" in request_text or "gold" in request_text:
+                body_color = [1.0, 0.62, 0.015, 1.0]
+            elif "blue" in request_text:
+                body_color = [0.025, 0.12, 0.72, 1.0]
+            elif "black" in request_text:
+                body_color = [0.018, 0.022, 0.028, 1.0]
+            elif "white" in request_text:
+                body_color = [0.88, 0.9, 0.92, 1.0]
+            elif "green" in request_text:
+                body_color = [0.025, 0.34, 0.07, 1.0]
+            elif "red" in request_text:
+                body_color = [0.72, 0.018, 0.012, 1.0]
+            else:
+                for spec in plan.get("objects", []):
+                    color = spec.get("material", {}).get("color")
+                    if color and len(color) >= 3:
+                        body_color = color
+                        break
         if is_2018_s550:
-            if "yellow" not in request_text and "gold" not in request_text:
+            if selected_primary is None and "yellow" not in request_text and "gold" not in request_text:
                 body_color = [1.0, 0.72, 0.025, 1.0]
-            build_2018_mustang_s550(body_color, request_text)
+            build_2018_mustang_s550(body_color, request_text, plan.get("palette"))
         else:
             build_curved_car(body_color, plan.get("vehicle_profile"), request_text, plan.get("palette"))
     else:
