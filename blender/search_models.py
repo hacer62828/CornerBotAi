@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Search public, no-login 3D libraries and download a licensed GLB model."""
-import argparse, json, re, sys, urllib.parse, urllib.request
+import argparse, io, json, re, sys, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 UA = "CornerBotAI/1.0 (https://github.com/hacer62828/CornerBotAi; public 3D model importer)"
@@ -168,8 +168,29 @@ def download(url, dest, format="glb"):
         print("3DBAG CityJSONFeatures:",feature_count,"features;",object_count,"objects")
         output=json.dumps(document,separators=(",",":")).encode("utf-8")
     elif format=="glb":
-        if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
-        output=data
+        # Public asset hosts sometimes wrap the requested GLB in a ZIP
+        # (often alongside thumbnails or source files). Extract the real GLB.
+        if data[:4]==b"glTF":
+            output=data
+        elif data[:2]==b"PK":
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    glb_entries=[entry for entry in archive.infolist()
+                                 if not entry.is_dir() and entry.filename.lower().endswith(".glb")]
+                    if not glb_entries:
+                        raise RuntimeError("Selected asset returned a ZIP bundle but it contains no .glb file. Contents: "+", ".join(entry.filename for entry in archive.infolist()[:15]))
+                    glb_entries.sort(key=lambda entry:(entry.file_size,entry.filename),reverse=True)
+                    if glb_entries[0].file_size>200*1024*1024:
+                        raise RuntimeError("Extracted GLB exceeds the 200 MiB limit")
+                    output=archive.read(glb_entries[0])
+            except zipfile.BadZipFile as error:
+                raise RuntimeError("Selected source returned an invalid ZIP bundle") from error
+            if len(output)<16 or output[:4]!=b"glTF":
+                raise RuntimeError("ZIP bundle did not contain a valid binary GLB")
+            print("Extracted GLB from ZIP bundle:",glb_entries[0].filename)
+        else:
+            preview=data[:160].decode("utf-8","replace")
+            raise RuntimeError("Selected source did not return a binary GLB or ZIP bundle (content type: "+str(r.headers.get("Content-Type","unknown"))+"). Response starts: "+preview)
     else:
         raise RuntimeError("Unsupported 3D source format: "+str(format))
     Path(dest).write_bytes(output)
