@@ -185,11 +185,10 @@ async function findCommonsReferences(prompt) {
     .trim() || prompt.trim();
   const searches = [...new Set([
     query,
-    query + " car",
-    query + " automobile",
     query + " side view",
     query + " front view",
     query + " rear view",
+    query + " detail",
     query + " interior"
   ].filter(Boolean))];
   const found = [];
