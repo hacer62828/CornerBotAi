@@ -73,9 +73,9 @@ jobs:
                       data = response.read(20 * 1024 * 1024 + 1)
                   if len(data) < 4096 or len(data) > 20 * 1024 * 1024:
                       raise RuntimeError("photo size outside safe limits")
-                  if data.startswith(b"\\xff\\xd8\\xff"):
+                  if data.startswith(b"\xff\xd8\xff"):
                       extension = "jpg"
-                  elif data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                  elif data.startswith(b"\x89PNG\r\n\x1a\n"):
                       extension = "png"
                   elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
                       extension = "webp"
