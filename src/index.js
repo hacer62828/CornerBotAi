@@ -638,17 +638,25 @@ async function publicJob(request, env, jobId) {
 }
 async function projectAsset(request, env, projectId, asset) {
   if (!validProjectId(projectId)) return json({ error: { message: "Invalid project ID" } }, 400);
-  const isPreview = asset === "preview";
-  const isGltf = asset === "gltf";
-  const isBlend = asset === "blend";
-  const key = "projects/" + projectId + (isPreview ? "/preview.png" : isGltf ? "/model.glb" : isBlend ? "/project.blend.gz" : "/project.blend");
-  const bytes = await env.BLENDER_KV.get(key, "arrayBuffer");
-  if (!bytes) return json({ error: { message: "Project file not found" } }, 404);
-  const headers = new Headers(corsHeaders);
-  headers.set("content-type", isPreview ? "image/png" : isGltf ? "model/gltf-binary" : "application/octet-stream");
-  headers.set("cache-control", "private, max-age=60");
-  if (isBlend) { headers.set("content-encoding", "gzip"); headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"'); }
-  return new Response(bytes, { headers });
+  const assets = await env.BLENDER_KV.get("projects/" + projectId + "/assets.json", "json");
+  const assetUrl = assets && assets[asset];
+  if (typeof assetUrl !== "string" || !assetUrl.startsWith("https://github.com/hacer62828/CornerBotAi/releases/download/")) {
+    return json({ error: { message: "Project file not found" } }, 404);
+  }
+  try {
+    const upstream = await fetch(assetUrl, { headers: { "user-agent": "CornerBotAI/1.0" } });
+    if (!upstream.ok || !upstream.body) return json({ error: { message: "GitHub Release asset is unavailable (HTTP " + upstream.status + ")" } }, upstream.status || 502);
+    const headers = new Headers(corsHeaders);
+    headers.set("content-type", asset === "preview" ? "image/png" : asset === "gltf" ? "model/gltf-binary" : "application/octet-stream");
+    headers.set("cache-control", "public, max-age=300");
+    if (asset === "blend") headers.set("content-disposition", 'attachment; filename="cornerbot-' + projectId + '.blend"');
+    const length = upstream.headers.get("content-length");
+    if (length) headers.set("content-length", length);
+    return new Response(upstream.body, { status: 200, headers });
+  } catch (error) {
+    console.error("Could not stream GitHub Release asset", error);
+    return json({ error: { message: "Could not retrieve project file from GitHub Releases" } }, 502);
+  }
 }
 async function internalScene(request, env, jobId) {
   if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
@@ -663,50 +671,22 @@ async function internalResult(request, env, jobId) {
   if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
   const job = await readJob(env, jobId);
   if (!job) return json({ error: { message: "Job not found" } }, 404);
-  const uploadType = request.headers.get("content-type") || "";
-  if (uploadType.includes("application/octet-stream")) {
-    const asset = request.headers.get("x-cornerbot-asset") || "";
-    const limits = { preview: MAX_PNG_BYTES, "blend-gzip": MAX_BLEND_BYTES, glb: MAX_GLTF_BYTES };
-    if (!Object.prototype.hasOwnProperty.call(limits, asset)) return json({ error: { message: "Unknown Blender asset upload" } }, 400);
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (!bytes.length || bytes.length > limits[asset]) return json({ error: { message: "Blender " + asset + " file exceeds its upload limit" } }, 413);
-    if (asset === "preview" && !(bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)) return json({ error: { message: "Preview upload is not a PNG" } }, 400);
-    if (asset === "glb" && String.fromCharCode(...bytes.slice(0, 4)) !== "glTF") return json({ error: { message: "3D preview upload is not a valid GLB" } }, 400);
-    if (asset === "blend-gzip" && !(bytes[0] === 31 && bytes[1] === 139)) return json({ error: { message: "Compressed Blender project is not valid gzip data" } }, 400);
-    const storageAsset = asset === "blend-gzip" ? "blend" : asset;
-    await env.BLENDER_KV.put("uploads/" + jobId + "/" + storageAsset, bytes);
-    return json({ ok: true, asset, bytes: bytes.length });
-  }
   let body;
   try { body = await request.json(); } catch { return json({ error: { message: "Invalid result JSON" } }, 400); }
   try {
-    let png, blend, gltf;
-    if (body.uploadedAssets === true) {
-      const [p, b, g] = await Promise.all([
-        env.BLENDER_KV.get("uploads/" + jobId + "/preview", "arrayBuffer"),
-        env.BLENDER_KV.get("uploads/" + jobId + "/blend", "arrayBuffer"),
-        env.BLENDER_KV.get("uploads/" + jobId + "/glb", "arrayBuffer")
-      ]);
-      if (!p || !b || !g) throw new Error("One or more uploaded Blender result files are missing");
-      png = new Uint8Array(p); blend = new Uint8Array(b); gltf = new Uint8Array(g);
-    } else {
-      png = decodeB64(body.previewPngBase64, MAX_PNG_BYTES);
-      blend = decodeB64(body.blendFileBase64, MAX_BLEND_BYTES);
-      gltf = decodeB64(body.glbFileBase64, MAX_GLTF_BYTES);
+    const expectedTag = "cornerbot-" + jobId;
+    if (body.releaseTag !== expectedTag) throw new Error("GitHub Release tag does not match this render job");
+    const base = "https://github.com/hacer62828/CornerBotAi/releases/download/" + expectedTag + "/";
+    const assets = {
+      blend: base + "cornerbot-project.blend",
+      preview: base + "cornerbot-preview.png",
+      gltf: base + "cornerbot-model.glb"
+    };
+    if (!body.assets || Object.keys(assets).some(key => body.assets[key] !== assets[key])) {
+      throw new Error("GitHub Release asset URLs are missing or invalid");
     }
-    const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (!pngSignature.every((n, i) => png[i] === n)) throw new Error("Preview is not a PNG");
-    if (blend.length < 16) throw new Error("Blender project file is empty or incomplete");
-    if (gltf.length < 12 || String.fromCharCode(...gltf.slice(0, 4)) !== "glTF") throw new Error("3D preview file is not a valid GLB");
     const scene = await env.BLENDER_KV.get("scenes/" + jobId);
     if (!scene) throw new Error("Saved scene plan is missing");
-    const prefix = "projects/" + job.projectId + "/";
-    await Promise.all([
-      env.BLENDER_KV.put(prefix + "preview.png", png, { expirationTtl: 60 * 60 * 24 * 30 }),
-      env.BLENDER_KV.put(prefix + "project.blend.gz", blend, { expirationTtl: 60 * 60 * 24 * 30 }),
-      env.BLENDER_KV.put(prefix + "model.glb", gltf, { expirationTtl: 60 * 60 * 24 * 30 }),
-      env.BLENDER_KV.put(prefix + "scene.json", scene, { expirationTtl: 60 * 60 * 24 * 30 })
-    ]);
     const sourceModel = body.sourceModel && typeof body.sourceModel === "object" ? {
       source: String(body.sourceModel.source || "").slice(0,100),
       title: String(body.sourceModel.title || "").slice(0,180),
@@ -714,10 +694,15 @@ async function internalResult(request, env, jobId) {
       license: String(body.sourceModel.license || "").slice(0,180),
       matchScore: Number.isFinite(Number(body.sourceModel.matchScore)) ? Math.max(0,Math.min(1,Number(body.sourceModel.matchScore))) : null
     } : null;
-    await writeJob(env, { ...job, status: "complete", sourceModel, completedAt: new Date().toISOString() });
-    return json({ ok: true, status: "complete" });
+    const prefix = "projects/" + job.projectId + "/";
+    await Promise.all([
+      env.BLENDER_KV.put(prefix + "assets.json", JSON.stringify(assets), { expirationTtl: 60 * 60 * 24 * 30 }),
+      env.BLENDER_KV.put(prefix + "scene.json", JSON.stringify(scene), { expirationTtl: 60 * 60 * 24 * 30 })
+    ]);
+    await writeJob(env, { ...job, status: "complete", sourceModel, releaseTag: expectedTag, completedAt: new Date().toISOString() });
+    return json({ ok: true, status: "complete", storage: "github-releases" });
   } catch (error) {
-    console.error("Could not save Blender render", error);
+    console.error("Could not finalize GitHub Release project", error);
     return json({ error: { message: error.message || "Could not save render" } }, 400);
   }
 }
