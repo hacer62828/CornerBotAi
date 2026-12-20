@@ -248,14 +248,48 @@ function validateScene(plan, allowEmptyObjects = false) {
         : Math.max(0.05, Math.min(20, item.scale[axisIndex]));
     }
     if (item.type === "lathe") {
-      if (!validAxis || !Array.isArray(item.profile) || item.profile.length < 3 || item.profile.length > 64 ||
-          !item.profile.every((point, i) => Array.isArray(point) && point.length === 2 &&
-            point.every(n => typeof n === "number" && Number.isFinite(n)) &&
-            Math.abs(point[0]) <= 100 && point[1] > 0.005 && point[1] <= 20 &&
-            (i === 0 || point[0] > item.profile[i - 1][0]))) {
-        throw new Error("Invalid lathe profile on object " + (index + 1));
+      // Normalize planner-generated rotational profiles instead of letting one
+      // malformed point invalidate the entire model. Profiles are [axis position, radius].
+      if (!validAxis) item.axis = "z";
+      const rawProfile = Array.isArray(item.profile) ? item.profile.slice(0, 64) : [];
+      const normalizedProfile = [];
+      for (const rawPoint of rawProfile) {
+        if (!Array.isArray(rawPoint) || rawPoint.length < 2) continue;
+        const along = Number(rawPoint[0]);
+        const radius = Number(rawPoint[1]);
+        if (!Number.isFinite(along) || !Number.isFinite(radius)) continue;
+        normalizedProfile.push([
+          Math.max(-100, Math.min(100, along)),
+          Math.max(0.005, Math.min(20, Math.abs(radius)))
+        ]);
       }
-      item.segments = Number.isInteger(item.segments) ? Math.max(24, Math.min(96, item.segments)) : 48;
+      normalizedProfile.sort((a, b) => a[0] - b[0]);
+      const profile = [];
+      for (const point of normalizedProfile) {
+        const previous = profile[profile.length - 1];
+        if (previous && point[0] - previous[0] < 0.001) {
+          previous[1] = Math.max(previous[1], point[1]);
+        } else {
+          profile.push(point);
+        }
+      }
+      if (profile.length < 3) {
+        const axisIndex = item.axis === "x" ? 0 : item.axis === "y" ? 1 : 2;
+        const other = [0, 1, 2].filter(axis => axis !== axisIndex);
+        const length = Math.max(0.15, Math.min(20, item.scale[axisIndex]));
+        const radius = Math.max(0.015, Math.min(20, Math.max(item.scale[other[0]], item.scale[other[1]]) * 0.5));
+        item.profile = [
+          [-length * 0.5, radius * 0.72],
+          [-length * 0.3, radius * 0.94],
+          [0, radius],
+          [length * 0.3, radius * 0.94],
+          [length * 0.5, radius * 0.72]
+        ];
+      } else {
+        item.profile = profile;
+      }
+      const rawSegments = Number(item.segments);
+      item.segments = Number.isFinite(rawSegments) ? Math.max(24, Math.min(96, Math.round(rawSegments))) : 48;
     }
     const mat = item.material || {};
     const roleName = item.name.toLowerCase();
