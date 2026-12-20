@@ -550,13 +550,25 @@ function normalizePalette(value) {
 }
 async function buildAndSaveBlenderPlan(env, job, prompt, existing, palette) {
   const update = async (status, extra={}) => writeJob(env,{...job,...extra,status,updatedAt:new Date().toISOString()});
-  await update("searching_references");
-  const plan = await makeReferenceScenePlan(env,prompt,existing,async stage=>update(stage));
-  if (!plan || plan.photo_collection || !Array.isArray(plan.objects)) throw new Error("Reference vision did not return a valid 3D scene plan.");
-  plan.palette=palette;
+  // Source-first workflow: the GitHub runner searches public model libraries,
+  // downloads a real licensed GLB, and imports that exact geometry into Blender.
+  // We intentionally do not ask vision to invent replacement geometry.
+  await update("searching_models");
+  const plan = {
+    title: prompt.slice(0,100),
+    request: prompt,
+    description: prompt,
+    objects: [],
+    ground: true,
+    camera: { location: [7,-9,7], target: [0,0,0] },
+    palette,
+    sourceSearchRequired: true,
+    model_reference_images: [],
+    referenceImageCount: 0
+  };
   await env.BLENDER_KV.put("scenes/"+job.id,JSON.stringify(plan),{expirationTtl:60*60*24*14});
-  await update("queued",{title:plan.title||prompt.slice(0,100)});
-  return {title:plan.title||prompt.slice(0,100),referenceImageCount:plan.referenceImageCount||0};
+  await update("queued",{title:plan.title,modelSearch:"public-no-login-sources"});
+  return {title:plan.title,modelSearch:true};
 }
 async function dispatchBlenderRender(env, jobId) {
   const dispatch=await fetch("https://api.github.com/repos/"+BLENDER_REPO+"/actions/workflows/"+BLENDER_WORKFLOW+"/dispatches",{method:"POST",headers:{"authorization":"Bearer "+env.GITHUB_TOKEN,"accept":"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"CornerBot-Blender-Runner"},body:JSON.stringify({ref:"main",inputs:{job_id:jobId}})});
