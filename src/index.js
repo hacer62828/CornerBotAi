@@ -169,17 +169,49 @@ function validateScene(plan, allowEmptyObjects = false) {
         throw new Error("Invalid curve thickness on object " + (index + 1));
       }
     }
-    const validAxis = ["x", "y", "z"].includes(item.axis);
+    let validAxis = ["x", "y", "z"].includes(item.axis);
     if (item.type === "loft") {
-      if (!validAxis || !Array.isArray(item.sections) || item.sections.length < 3 || item.sections.length > 32 ||
-          !item.sections.every((section, i) => Array.isArray(section) && section.length >= 3 && section.length <= 5 &&
-            section.every(n => typeof n === "number" && Number.isFinite(n)) &&
-            Math.abs(section[0]) <= 100 && section[1] >= 0.015 && section[1] <= 20 &&
-            section[2] >= 0.015 && section[2] <= 20 &&
-            (section.length < 4 || Math.abs(section[3]) <= 20) &&
-            (section.length < 5 || Math.abs(section[4]) <= 20) &&
-            (i === 0 || section[0] > item.sections[i - 1][0]))) {
-        throw new Error("Invalid loft sections on object " + (index + 1));
+      // Normalize model-generated loft rings instead of failing the entire job
+      // because one section is unordered, too small, string-encoded or incomplete.
+      if (!validAxis) item.axis = "z";
+      const rawSections = Array.isArray(item.sections) ? item.sections.slice(0, 32) : [];
+      const normalized = [];
+      for (const raw of rawSections) {
+        if (!Array.isArray(raw) || raw.length < 3) continue;
+        const values = raw.slice(0, 5).map(Number);
+        if (!values.slice(0, 3).every(Number.isFinite)) continue;
+        const along = Math.max(-100, Math.min(100, values[0]));
+        const halfA = Math.max(0.015, Math.min(20, Math.abs(values[1])));
+        const halfB = Math.max(0.015, Math.min(20, Math.abs(values[2])));
+        const offsetA = Number.isFinite(values[3]) ? Math.max(-20, Math.min(20, values[3])) : 0;
+        const offsetB = Number.isFinite(values[4]) ? Math.max(-20, Math.min(20, values[4])) : 0;
+        normalized.push([along, halfA, halfB, offsetA, offsetB]);
+      }
+      normalized.sort((a, b) => a[0] - b[0]);
+      const sections = [];
+      for (const section of normalized) {
+        const previous = sections[sections.length - 1];
+        if (previous && section[0] - previous[0] < 0.001) {
+          // Collapse duplicate stations while retaining the wider cross-section.
+          previous[1] = Math.max(previous[1], section[1]);
+          previous[2] = Math.max(previous[2], section[2]);
+          previous[3] = (previous[3] + section[3]) * 0.5;
+          previous[4] = (previous[4] + section[4]) * 0.5;
+        } else {
+          sections.push(section);
+        }
+      }
+      if (sections.length < 3) {
+        const scale = item.scale;
+        const axisIndex = item.axis === "x" ? 0 : item.axis === "y" ? 1 : 2;
+        const other = [0, 1, 2].filter(axis => axis !== axisIndex);
+        const length = Math.max(0.15, Math.min(20, scale[axisIndex]));
+        const halfA = Math.max(0.015, Math.min(20, scale[other[0]] * 0.5));
+        const halfB = Math.max(0.015, Math.min(20, scale[other[1]] * 0.5));
+        const shape = [[-0.5,0.78],[-0.25,0.96],[0,1],[0.25,0.96],[0.5,0.78]];
+        item.sections = shape.map(([position, factor]) => [position * length, halfA * factor, halfB * factor, 0, 0]);
+      } else {
+        item.sections = sections;
       }
       item.roundness = typeof item.roundness === "number" && Number.isFinite(item.roundness)
         ? Math.max(0, Math.min(1, item.roundness)) : 0.65;
