@@ -275,7 +275,10 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   const isVehicleRequest = /\b(car|mustang|vehicle|automobile|coupe|sports car|truck|sedan|suv|pickup|convertible|ssc|nissan|volvo|bmw|audi|toyota|honda|mercedes|porsche|ferrari|lamborghini|hyundai|kia|mazda|subaru|tesla|lexus|skoda|škoda|renault|peugeot|opel|fiat)\b/i.test(prompt);
   let references = [];
   try { references = await findCommonsReferences(prompt); }
-  catch (error) { console.warn("Reference search unavailable; continuing with visual planner:", error); }
+  catch (error) { console.warn("Reference search unavailable:", error); }
+  if (isVehicleRequest && references.length === 0) {
+    throw new Error("No suitable vehicle reference photos were found. The model was not allowed to generate a generic car.");
+  }
   const content = [{
     type: "text",
     text: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null) +
