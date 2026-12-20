@@ -80,7 +80,7 @@ def is_environment_asset(item, query):
     # "City Bus" or "Beach Umbrella" is only an individual prop.
     return bool(found & place_terms) and not bool(found & object_terms)
 
-def download(url, dest):
+def download(url, dest, format="glb"):
     if not url.startswith("https://"): raise RuntimeError("Model download URL must use HTTPS")
     req=urllib.request.Request(url,headers={"User-Agent":UA})
     with urllib.request.urlopen(req,timeout=90) as r:
@@ -88,7 +88,17 @@ def download(url, dest):
         if final.scheme!="https": raise RuntimeError("Unsafe model download redirect")
         data=r.read(200*1024*1024+1)
     if len(data)<16 or len(data)>200*1024*1024: raise RuntimeError("Model file size is outside allowed limits")
-    if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
+    if format=="cityjson":
+        try:
+            payload=json.loads(data.decode("utf-8"))
+        except Exception as error:
+            raise RuntimeError("Selected CityJSON source did not return valid JSON") from error
+        if payload.get("type")!="CityJSON" or not isinstance(payload.get("CityObjects"),dict) or not isinstance(payload.get("vertices"),list):
+            raise RuntimeError("Selected JSON file is not a valid CityJSON city model")
+    elif format=="glb":
+        if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
+    else:
+        raise RuntimeError("Unsupported 3D source format: "+str(format))
     Path(dest).write_bytes(data)
 def flatten_items(payload):
     """Return asset records from the public 3DAssets.dev search response."""
@@ -420,6 +430,76 @@ def search_nasa(query, category):
             "license":"NASA public-use terms; verify NASA usage guidelines",
             "description":"NASA 3D Resources repository model"}))
     return candidates
+
+def search_three_ws(query, category):
+    """Search three.ws' public object-only GLB catalogue; objects are CC0 or CC-BY."""
+    if category == "environment":
+        return []
+    payload=get_json("https://three.ws/api/objects/library?limit=1000", timeout=25)
+    items=payload.get("objects",[]) if isinstance(payload,dict) else []
+    candidates=[]
+    for item in items:
+        if not isinstance(item,dict) or is_restricted_asset(item):
+            continue
+        license_name=str(item.get("license","")).strip()
+        license_key=re.sub(r"[ _]+","-",license_name.lower())
+        if license_key not in ("cc0","cc-by-4.0"):
+            continue
+        attribution=str(item.get("attribution","")).strip()
+        if license_key=="cc-by-4.0" and not attribution:
+            continue
+        identity={"title":item.get("label",""),"name":item.get("name",""),
+                  "categories":item.get("categories",[]),"tags":item.get("tags",[])}
+        score=score_asset(query,identity)
+        if score < 0.5:
+            continue
+        file_url=item.get("url")
+        parsed=urllib.parse.urlsplit(str(file_url or ""))
+        if parsed.scheme!="https" or not parsed.hostname or not parsed.hostname.endswith("three.ws"):
+            continue
+        if not parsed.path.lower().endswith(".glb"):
+            continue
+        candidates.append((score,{
+            "source":"three.ws CC0 Object Library",
+            "title":item.get("label") or item.get("name") or "Public 3D object",
+            "assetPage":"https://three.ws/objects",
+            "downloadUrl":file_url,
+            "license":license_name,
+            "attribution":attribution,
+            "sourceProvider":item.get("source",""),
+            "description":"Public GLB object from the three.ws object library.",
+            "format":"glb"
+        }))
+    return candidates
+
+
+def search_3dbag_cityjson(query, category):
+    """Use a real CityJSON building tile only for generic city-building requests."""
+    if category != "environment":
+        return []
+    requested=set(tokens(query))
+    generic_city_terms={
+        "city","cities","cityscape","urban","scene","town","downtown",
+        "cityblock","cityblocks","building","buildings","neighborhood",
+        "neighbourhood","architecture"
+    }
+    # This is a sample Netherlands tile, not a substitute for a specifically
+    # named city such as Riga, New York, or Paris.
+    if not requested or not (requested & {"city","cities","cityscape","urban","town","downtown","cityblock","cityblocks"}):
+        return []
+    if requested - generic_city_terms:
+        return []
+    return [(0.67,{
+        "source":"3DBAG / TU Delft CityJSON",
+        "title":"3DBAG Netherlands — real 3D building tile 9-284-556",
+        "assetPage":"https://3dbag.nl/en/download",
+        "downloadUrl":"https://3d.bk.tudelft.nl/opendata/cityjson/3dcities/v2.0/9-284-556.city.json",
+        "license":"CC BY 4.0",
+        "attribution":"© 3DBAG by tudelft3d and 3DGI. https://docs.3dbag.nl/en/copyright/",
+        "description":"Real georeferenced building geometry in CityJSON format; sample tile, not a complete city.",
+        "format":"cityjson",
+        "sourceNote":"CityJSON tile from 3DBAG; the importer converts its source geometry into editable Blender meshes."
+    })]
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--request",required=True)
@@ -444,7 +524,10 @@ def main():
         ("Poly Haven",lambda:search_polyhaven(query)),
         ("Mint CC0 3D Library",lambda:search_mint(query)),
         ("Open Source 3D Asset Registry",lambda:search_open_source_registry(query,category)),
-        ("3D Asset Server (28+ public libraries)",lambda:search_3d_asset_server(query,category))
+        ("3D Asset Server (28+ public libraries)",lambda:search_3d_asset_server(query,category)),
+        ("three.ws CC0 Object Library",lambda:search_three_ws(query,category)),
+        ("NASA 3D Resources",lambda:search_nasa(query,category)),
+        ("3DBAG CityJSON",lambda:search_3dbag_cityjson(query,category))
     ]
     for name,fn in providers:
         try:
@@ -464,8 +547,9 @@ def main():
         raise SystemExit("No sufficiently close, openly licensed downloadable 3D model was found (best candidate: %s, match %.3f). No generated substitute was created." % (best,best_score))
     score,selected=results[0]
     print("Selected:",selected["title"],"from",selected["source"],"match score",round(score,3))
-    download(selected["downloadUrl"],args.model)
-    selected.update({"matchScore":round(score,3),"category":category,"localPath":args.model,"format":"glb"})
+    model_format=selected.get("format","glb")
+    download(selected["downloadUrl"],args.model,model_format)
+    selected.update({"matchScore":round(score,3),"category":category,"localPath":args.model,"format":model_format})
     Path(args.output).write_text(json.dumps(selected,indent=2),encoding="utf-8")
-    print("Downloaded original GLB:",args.model)
+    print("Downloaded original",model_format,"source:",args.model)
 if __name__=="__main__": main()
