@@ -54,6 +54,28 @@ def download(url, dest):
     if len(data)<16 or len(data)>200*1024*1024: raise RuntimeError("Model file size is outside allowed limits")
     if data[:4]!=b"glTF": raise RuntimeError("Selected source did not return a binary GLB")
     Path(dest).write_bytes(data)
+def flatten_items(payload):
+    """Return asset records from the public 3DAssets.dev search response."""
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        return []
+    data = payload.get("data")
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    if isinstance(data, dict):
+        # Some API responses wrap a result collection one level deeper.
+        for key in ("assets", "results", "items"):
+            value = data.get(key)
+            if isinstance(value, list):
+                return [item for item in value if isinstance(item, dict)]
+        return [data]
+    for key in ("assets", "results", "items"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    return []
+
 def search_3dassets(query, category):
     category_queries = {
         "vehicle": ["car","vehicle","automobile"],
@@ -187,11 +209,13 @@ def main():
     print("Model search category:",category)
     print("Searching public no-login model libraries:", category)
     results=[]
+    # Only enable sources whose individual downloadable assets and licences
+    # are verified. Smithsonian's current recursive URL walker can mistake
+    # generic site/API GLB links for model records; NASA usage terms also
+    # require per-asset review rather than being assumed CC0/open-licensed.
     providers = [
         ("3DAssets.dev",lambda:search_3dassets(query,category)),
-        ("Poly Haven",lambda:search_polyhaven(query)),
-        ("Smithsonian 3D",lambda:search_smithsonian(query)),
-        ("NASA 3D Resources",lambda:search_nasa(query,category))
+        ("Poly Haven",lambda:search_polyhaven(query))
     ]
     for name,fn in providers:
         try:
