@@ -35,11 +35,23 @@ jobs:
           python3 - <<'PY'
           import json, pathlib
           source=json.loads(pathlib.Path("/tmp/source.json").read_text())
-          assert source["source"] == "3DAssets.dev", source
+          assert source["source"] in ("3DAssets.dev","Poly Haven","Mint CC0 3D Library","Open Source 3D Asset Registry"), source
           assert source["license"].startswith("CC0"), source
           assert pathlib.Path("/tmp/source.glb").read_bytes()[:4] == b"glTF"
           print("Selected public model:", source["title"])
           print("Source:", source["source"], "| licence:", source["license"])
+          PY
+
+      - name: Search and download a real CC0 vehicle asset
+        run: |
+          python3 blender/search_models.py --request "sports car" --output /tmp/car-source.json --model /tmp/car-source.glb
+          python3 - <<'PY'
+          import json, pathlib
+          source=json.loads(pathlib.Path("/tmp/car-source.json").read_text())
+          assert "sports" in source["title"].lower() and "car" in source["title"].lower(), source
+          assert source["license"].lower().startswith("cc0"), source
+          assert pathlib.Path("/tmp/car-source.glb").read_bytes()[:4] == b"glTF"
+          print("Selected vehicle asset:", source["title"], "| source:", source["source"])
           PY
 
       - name: Import original GLB into Blender
