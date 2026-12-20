@@ -777,33 +777,43 @@ def build_city(request_text):
 
 
 def add_photo_collection(plan):
-    """Download and pack actual source photographs as image cards in Blender."""
+    """Download and pack verified source photographs as large image cards."""
     import urllib.request
+    from urllib.parse import urlsplit
     photos=plan.get("photos",[])
     if not photos: raise RuntimeError("Photo collection contains no images")
-    positions=[(-5.1,6.15),(0,6.15),(5.1,6.15),(-5.1,1.85),(0,1.85),(5.1,1.85)]
-    bpy.ops.mesh.primitive_cube_add(size=1,location=(0,.28,4.05))
-    board=bpy.context.object;board.name="Photo collection gallery board";board.scale=(16.2,.22,9.0)
+    positions=[(-4.25,6.25),(0,6.25),(4.25,6.25),(-4.25,2.05),(0,2.05),(4.25,2.05)]
+    bpy.ops.mesh.primitive_cube_add(size=1,location=(0,.28,4.15))
+    board=bpy.context.object;board.name="Photo collection gallery board";board.scale=(13.0,.22,9.25)
     board.data.materials.append(mat_new("Gallery matte background",(.018,.023,.032),.12,.58))
     frame_mat=mat_new("Photo frame",(.12,.15,.19),.55,.28)
-    label_mat=mat_new("Photo label text",(.78,.84,.9),0,.5)
-    source_mat=mat_new("Photo attribution text",(.48,.53,.6),0,.7)
+    label_mat=mat_new("Photo label text",(.88,.91,.96),0,.5)
+    source_mat=mat_new("Photo attribution text",(.58,.64,.72),0,.7)
+    loaded=0
     for index,photo in enumerate(photos[:6]):
-        from urllib.parse import urlsplit
         url=photo.get("imageUrl","")
         parsed=urlsplit(url)
         if parsed.scheme!="https" or parsed.hostname not in {"upload.wikimedia.org","commons.wikimedia.org","thumb.wikimedia.org"}:
-            raise RuntimeError("Unapproved photo host: "+str(parsed.hostname or "missing host"))
-        request=urllib.request.Request(url,headers={"User-Agent":"CornerBotAI/1.0 (photo collection)"})
-        with urllib.request.urlopen(request,timeout=35) as response:
-            final_url=urlsplit(response.geturl())
-            if final_url.scheme!="https" or final_url.hostname not in {"upload.wikimedia.org","thumb.wikimedia.org"}:
-                raise RuntimeError("Photograph redirected to an unapproved host")
-            payload=response.read(8*1024*1024+1)
-        if len(payload)>8*1024*1024:raise RuntimeError("A source photograph exceeded the 8 MB limit")
-        image_path=Path("/tmp")/("cornerbot-photo-%02d"%index);image_path.write_bytes(payload)
-        image=bpy.data.images.load(str(image_path),check_existing=False);image.name=str(photo.get("title","Photograph"))[:100];image.pack()
-        x,z=positions[index];mw,mh=4.72,2.68;aspect=image.size[0]/max(1,image.size[1])
+            print("Skipping unapproved photo host:",parsed.hostname);continue
+        try:
+            request=urllib.request.Request(url,headers={"User-Agent":"CornerBotAI/1.0 (photo collection)"})
+            with urllib.request.urlopen(request,timeout=35) as response:
+                final_url=urlsplit(response.geturl())
+                if final_url.scheme!="https" or final_url.hostname not in {"upload.wikimedia.org","thumb.wikimedia.org"}:
+                    print("Skipping photograph redirected to unapproved host:",final_url.hostname);continue
+                payload=response.read(8*1024*1024+1)
+            if len(payload)>8*1024*1024 or len(payload)<4096:
+                print("Skipping photograph with invalid file size:",photo.get("title"));continue
+            image_path=Path("/tmp")/("cornerbot-photo-%02d"%index);image_path.write_bytes(payload)
+            image=bpy.data.images.load(str(image_path),check_existing=False)
+            if min(image.size)<300:
+                bpy.data.images.remove(image)
+                print("Skipping tiny or invalid image:",photo.get("title"));continue
+            image.name=str(photo.get("title","Photograph"))[:100];image.pack()
+        except Exception as error:
+            print("Skipping unreadable photograph",photo.get("title"),str(error));continue
+        x,z=positions[loaded];loaded+=1
+        mw,mh=3.72,2.12;aspect=image.size[0]/max(1,image.size[1])
         if aspect>=mw/mh:width,height=mw,mw/aspect
         else:width,height=mh*aspect,mh
         mesh=bpy.data.meshes.new("Photograph image mesh")
@@ -811,15 +821,17 @@ def add_photo_collection(plan):
         uv=mesh.uv_layers.new(name="UVMap")
         for li,coord in zip(mesh.polygons[0].loop_indices,[(0,0),(1,0),(1,1),(0,1)]):uv.data[li].uv=coord
         card=bpy.data.objects.new("Photograph · "+str(photo.get("view","Photo")),mesh);bpy.context.collection.objects.link(card);card.location=(x,.12,z)
-        material=bpy.data.materials.new("Photograph texture "+str(index+1));material.use_nodes=True;nodes=material.node_tree.nodes;nodes.clear()
+        material=bpy.data.materials.new("Photograph texture "+str(loaded));material.use_nodes=True;nodes=material.node_tree.nodes;nodes.clear()
         out=nodes.new("ShaderNodeOutputMaterial");emission=nodes.new("ShaderNodeEmission");texture=nodes.new("ShaderNodeTexImage");texture.image=image
         material.node_tree.links.new(texture.outputs["Color"],emission.inputs["Color"]);material.node_tree.links.new(emission.outputs["Emission"],out.inputs["Surface"]);mesh.materials.append(material)
-        for name,loc,scale in [("top",(x,-.015,z+height/2+.045),(width+.12,.045,.09)),("bottom",(x,-.015,z-height/2-.045),(width+.12,.045,.09)),("left",(x-width/2-.045,-.015,z),(.09,.045,height)),("right",(x+width/2+.045,-.015,z),(.09,.045,height))]:
+        for name,loc,scale in [("top",(x,-.015,z+height/2+.035),(width+.09,.045,.07)),("bottom",(x,-.015,z-height/2-.035),(width+.09,.045,.07)),("left",(x-width/2-.035,-.015,z),(.07,.045,height)),("right",(x+width/2+.035,-.015,z),(.07,.045,height))]:
             bpy.ops.mesh.primitive_cube_add(size=1,location=loc);bar=bpy.context.object;bar.name="Photo frame "+name;bar.scale=scale;bar.data.materials.append(frame_mat)
-        bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.29),rotation=(math.radians(90),0,0))
-        label=bpy.context.object;label.name="Photo label";label.data.body=(str(photo.get("view","Photo"))+" · "+str(photo.get("title","")))[:72];label.data.size=.16;label.data.extrude=.001;label.data.materials.append(label_mat)
-        bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.48),rotation=(math.radians(90),0,0))
-        source=bpy.context.object;source.name="Photo source and license";source.data.body=(str(photo.get("license","See source page"))+" · "+str(photo.get("author","")))[:90];source.data.size=.075;source.data.materials.append(source_mat)
+        bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.24),rotation=(math.radians(90),0,0))
+        label=bpy.context.object;label.name="Photo label";label.data.body=(str(photo.get("view","Photo"))+" · "+str(photo.get("title","")))[:62];label.data.size=.13;label.data.extrude=.001;label.data.materials.append(label_mat)
+        bpy.ops.object.text_add(location=(x-width/2,-.09,z-height/2-.40),rotation=(math.radians(90),0,0))
+        source=bpy.context.object;source.name="Photo source and license";source.data.body=(str(photo.get("license","See source page"))+" · "+str(photo.get("author","")))[:78];source.data.size=.065;source.data.materials.append(source_mat)
+    if loaded==0: raise RuntimeError("None of the selected source photographs could be decoded as valid images")
+    print("Photo gallery contains",loaded,"verified photographs")
 
 def main():
     args = arguments()
