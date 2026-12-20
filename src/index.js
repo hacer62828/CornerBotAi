@@ -387,11 +387,11 @@ async function makeReferenceScenePlan(env, prompt, existing) {
       messages: [
         {
           role: "system",
-          content: SCENE_PROMPT + "\nThe earlier vehicle profile was missing or invalid. Return a complete vehicle scene plan using the exact station coordinate semantics and numeric examples in this system prompt. Make sure body top_z values are around 1.18-1.50 metres and cabin roof top_z values around 1.60-2.10 metres. The fourth value in each station is an absolute Z coordinate, not a thickness. Return valid JSON only."
+          content: SCENE_PROMPT + "\nThe earlier vehicle profile was missing or invalid. Re-examine the attached reference photos and derive the correct body and cabin station coordinates from them. The fourth value in each station is an absolute Z coordinate, not a thickness. Match the photographed model instead of inventing a generic profile. Return valid JSON only."
         },
         {
           role: "user",
-          content: "User request: " + prompt + "\nExisting scene to edit, if any: " + JSON.stringify(existing || null)
+          content: [...content, { type: "text", text: "Required correction: provide the complete vehicle_profile for the exact photographed model." }]
         }
       ],
       max_tokens: 4096,
