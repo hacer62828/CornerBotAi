@@ -561,6 +561,28 @@ def search_three_ws(query, category):
 
 
 
+def is_arena_specific_asset(item):
+    """Only accept assets explicitly described as a complete arena/game map."""
+    if not isinstance(item, dict):
+        return False
+    # Deliberately inspect descriptive identity fields only; source notes and
+    # generic words such as "environment" must never turn a room into an arena.
+    identity = " ".join(str(item.get(key, "")) for key in (
+        "title", "name", "description", "collection", "category",
+        "categories", "tags", "assetKind"
+    )).lower()
+    words = set(re.findall(r"[a-z0-9]+", identity))
+    phrases = (
+        "battle arena", "game arena", "arena environment", "arena map",
+        "arena level", "combat arena", "demolition derby", "paintball arena",
+        "laser tag arena", "battleground", "battlefield map",
+        "colosseum", "stadium", "arena"
+    )
+    return any(phrase in identity for phrase in phrases) or bool(
+        words.intersection({"battleground", "colosseum", "stadium"})
+    )
+
+
 def search_arena_sources(query, category):
     """Search public libraries for complete fictional game arenas and stadium environments."""
     if category != "arena":
@@ -718,6 +740,17 @@ def main():
             results.extend(found)
         except Exception as e:
             print(name,"search unavailable:",str(e)[:250])
+    if category == "arena":
+        before = len(results)
+        results = [(score, item) for score, item in results if is_arena_specific_asset(item)]
+        print("Arena relevance filter:", before, "candidates ->", len(results), "explicit arena/game-map assets")
+        # A previous generic room/platform must not become a silent fallback.
+        unique = {}
+        for score, item in results:
+            key = item.get("downloadUrl")
+            if key and (key not in unique or score > unique[key][0]):
+                unique[key] = (score, item)
+        results = list(unique.values())
     results.sort(key=lambda x:x[0],reverse=True)
     print("Top model candidates:")
     for candidate_score,candidate in results[:12]:
