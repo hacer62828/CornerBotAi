@@ -85,7 +85,9 @@ def make_material(spec, palette=None):
     material_spec = spec.get("material", {})
     color = material_spec.get("color", [0.35, 0.48, 0.7, 1.0])
     role = material_spec.get("role")
-    if palette and role in palette and palette[role] is not None:
+    if palette and role == "tertiary" and palette.get("tertiary") is None:
+        color = palette.get("secondary") or palette.get("primary") or color
+    elif palette and role in palette and palette[role] is not None:
         color = palette[role]
     name = str(material_spec.get("name", "Corner Bot material"))[:64]
     material = bpy.data.materials.new(name=name)
