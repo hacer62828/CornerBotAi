@@ -225,45 +225,45 @@ jobs:
           blender --background --python blender/render_scene.py -- "${BLENDER_ARGS[@]}"
 
           python - <<'PY'
-          import base64
           import json
-          with open("/tmp/cornerbot-preview.png", "rb") as file:
-              preview = base64.b64encode(file.read()).decode("ascii")
-          with open("/tmp/cornerbot-project.blend", "rb") as file:
-              blend = base64.b64encode(file.read()).decode("ascii")
-          with open("/tmp/cornerbot-model.glb", "rb") as file:
-              glb = base64.b64encode(file.read()).decode("ascii")
           with open("/tmp/cornerbot-model-source.json", encoding="utf-8") as file:
               source = json.load(file)
           source_summary = {key: source.get(key) for key in ("source", "title", "assetPage", "license", "matchScore", "format", "attribution", "sourceProvider", "sourceNote") if source.get(key) is not None}
           with open("/tmp/cornerbot-payload.json", "w") as file:
-              json.dump({"previewPngBase64": preview, "blendFileBase64": blend, "glbFileBase64": glb, "sourceModel": source_summary}, file)
+              json.dump({"uploadedAssets": True, "sourceModel": source_summary}, file)
           PY
 
+          upload_asset() {
+            local name="$1" path="$2" status
+            status=$(curl --silent --show-error --retry 2 --max-time 180 \
+              --output "/tmp/cornerbot-upload-$name-response.txt" --write-out "%{http_code}" \
+              -X POST -H "Authorization: Bearer $JOB_ID" \
+              -H "Content-Type: application/octet-stream" -H "X-CornerBot-Asset: $name" \
+              --data-binary "@$path" "$API_BASE/internal/blender/jobs/$JOB_ID/result")
+            echo "$name upload HTTP status: $status"
+            cat "/tmp/cornerbot-upload-$name-response.txt" || true
+            if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+              echo "$name upload failed."
+              return 1
+            fi
+          }
+          upload_asset preview /tmp/cornerbot-preview.png
+          upload_asset blend /tmp/cornerbot-project.blend
+          upload_asset glb /tmp/cornerbot-model.glb
+
           set +e
-          status=$(curl --silent --show-error \
-            --retry 2 --max-time 120 \
+          status=$(curl --silent --show-error --retry 2 --max-time 60 \
             --dump-header /tmp/cornerbot-upload-headers.txt \
-            --output /tmp/cornerbot-upload-response.txt \
-            --write-out "%{http_code}" \
-            -X POST \
-            -H "Authorization: Bearer $JOB_ID" \
-            -H "Content-Type: application/json" \
-            -H "User-Agent: curl/8.5.0" \
-            --data-binary @/tmp/cornerbot-payload.json \
+            --output /tmp/cornerbot-upload-response.txt --write-out "%{http_code}" \
+            -X POST -H "Authorization: Bearer $JOB_ID" \
+            -H "Content-Type: application/json" --data-binary @/tmp/cornerbot-payload.json \
             "$API_BASE/internal/blender/jobs/$JOB_ID/result")
           curl_exit=$?
           set -e
-
-          echo "Upload HTTP status: $status"
-          echo "Upload curl exit code: $curl_exit"
-          echo "--- Upload response headers ---"
-          cat /tmp/cornerbot-upload-headers.txt || true
-          echo "--- Upload response body ---"
+          echo "Finalize HTTP status: $status"
           cat /tmp/cornerbot-upload-response.txt || true
-
           if [ "$curl_exit" -ne 0 ] || [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
-            echo "Blender result upload failed."
+            echo "Blender result finalization failed."
             exit 1
           fi
 
