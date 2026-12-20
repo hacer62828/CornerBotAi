@@ -28,7 +28,7 @@ jobs:
         id: source
         env:
           JOB_ID: ${{ inputs.job_id }}
-          API_BASE: https://cornerbot-ai-api.silsalkurainers.workers.dev
+          API_BASE: https://cornerbot-ai-api.hacer62828.workers.dev
         run: |
           set -euo pipefail
           echo "::add-mask::$JOB_ID"
@@ -97,7 +97,7 @@ jobs:
       - name: Render Blender project and return files
         env:
           JOB_ID: ${{ inputs.job_id }}
-          API_BASE: https://cornerbot-ai-api.silsalkurainers.workers.dev
+          API_BASE: https://cornerbot-ai-api.hacer62828.workers.dev
         run: |
           set -euo pipefail
           BLENDER_ARGS=(--plan /tmp/cornerbot-scene.json --reference-images /tmp/cornerbot-reference-paths.json --blend-out /tmp/cornerbot-project.blend --preview-out /tmp/cornerbot-preview.png --glb-out /tmp/cornerbot-model.glb)
@@ -147,7 +147,7 @@ jobs:
         if: failure()
         env:
           JOB_ID: ${{ inputs.job_id }}
-          API_BASE: https://cornerbot-ai-api.silsalkurainers.workers.dev
+          API_BASE: https://cornerbot-ai-api.hacer62828.workers.dev
         run: |
           curl --silent --show-error --max-time 20 \
             -X POST \
