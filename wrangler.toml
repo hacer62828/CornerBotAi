@@ -9,7 +9,6 @@ binding = "AI"
 binding = "BLENDER_KV"
 id = "818429a0637c4ebf9d3d4d86f28bdc1b"
 
-[[workflows]]
+[exports.BlenderPlanningWorkflow]
+type = "workflow"
 name = "cornerbot-blender-planning"
-binding = "BLENDER_PLANNING"
-class_name = "BlenderPlanningWorkflow"
