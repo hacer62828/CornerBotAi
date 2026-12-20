@@ -4,9 +4,9 @@ Corner Bot AI is an independent assistant project. Its first milestone is a serv
 
 ## Live development deployment
 
-- Browser playground: https://cornerbot-ai-api.silsalkurainers.workers.dev/
-- Health check: https://cornerbot-ai-api.silsalkurainers.workers.dev/health
-- Chat endpoint: `POST https://cornerbot-ai-api.silsalkurainers.workers.dev/v1/chat/completions`
+- Browser playground: https://cornerbot-ai-api.hacer62828.workers.dev/
+- Health check: https://cornerbot-ai-api.hacer62828.workers.dev/health
+- Chat endpoint: `POST https://cornerbot-ai-api.hacer62828.workers.dev/v1/chat/completions`
 
 The chat endpoint requires the private `API_KEY` Worker secret. A temporary development secret is configured on the live Worker as of 2026-12-19; its value is not stored in this repository. The playground asks for the key and keeps it only in page memory; it does not save chats or the key.
 
@@ -44,7 +44,7 @@ The Worker needs a Workers AI binding named `AI`, configured in `wrangler.toml`.
 ## API example
 
 ```sh
-curl https://cornerbot-ai-api.silsalkurainers.workers.dev/v1/chat/completions \
+curl https://cornerbot-ai-api.hacer62828.workers.dev/v1/chat/completions \
   -H 'content-type: application/json' \
   -H 'authorization: Bearer YOUR_API_KEY' \
   -d '{
@@ -68,7 +68,7 @@ The public playground is a development interface, not a production app. Add stro
 
 Open the browser-based 3D Studio:
 
-- https://cornerbot-ai-api.silsalkurainers.workers.dev/modeling
+- https://cornerbot-ai-api.hacer62828.workers.dev/modeling
 
 The 3D Studio sends a model description to the Worker. Workers AI creates a constrained JSON scene plan (not executable model-generated Python), and the Worker dispatches a `workflow_dispatch` run in GitHub Actions. A temporary GitHub-hosted Ubuntu runner installs Blender, renders the scene on CPU, and sends the PNG preview and editable `.blend` file back to the Worker. The runner is temporary; it starts for a job and shuts down afterward, so the user's phone or PC does not need to stay on.
 
