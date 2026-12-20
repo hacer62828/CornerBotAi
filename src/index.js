@@ -217,12 +217,35 @@ function validateScene(plan, allowEmptyObjects = false) {
         ? Math.max(0, Math.min(1, item.roundness)) : 0.65;
     }
     if (item.type === "extrusion") {
-      if (!validAxis || !Array.isArray(item.outline) || item.outline.length < 3 || item.outline.length > 128 ||
-          !item.outline.every(point => Array.isArray(point) && point.length === 2 &&
-            point.every(n => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 100)) ||
-          typeof item.depth !== "number" || !Number.isFinite(item.depth) || item.depth < 0.005 || item.depth > 20) {
-        throw new Error("Invalid extrusion outline or depth on object " + (index + 1));
+      if (!validAxis) item.axis = "z";
+      const rawOutline = Array.isArray(item.outline) ? item.outline.slice(0, 128) : [];
+      const outline = [];
+      for (const rawPoint of rawOutline) {
+        if (!Array.isArray(rawPoint) || rawPoint.length < 2) continue;
+        const x = Number(rawPoint[0]), y = Number(rawPoint[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const point = [Math.max(-100, Math.min(100, x)), Math.max(-100, Math.min(100, y))];
+        const previous = outline[outline.length - 1];
+        if (!previous || Math.hypot(point[0] - previous[0], point[1] - previous[1]) > 0.001) outline.push(point);
       }
+      if (outline.length > 2 && Math.hypot(outline[0][0] - outline[outline.length - 1][0], outline[0][1] - outline[outline.length - 1][1]) <= 0.001) outline.pop();
+      // A malformed outline should not cancel the whole scene. Replace it with
+      // a rounded eight-sided profile sized from the object's normalized scale.
+      if (outline.length < 3) {
+        const axisIndex = item.axis === "x" ? 0 : item.axis === "y" ? 1 : 2;
+        const other = [0, 1, 2].filter(axis => axis !== axisIndex);
+        const rx = Math.max(0.05, Math.min(20, item.scale[other[0]] * 0.5));
+        const ry = Math.max(0.05, Math.min(20, item.scale[other[1]] * 0.5));
+        outline.splice(0, outline.length,
+          [rx,0], [rx*0.707,ry*0.707], [0,ry], [-rx*0.707,ry*0.707],
+          [-rx,0], [-rx*0.707,-ry*0.707], [0,-ry], [rx*0.707,-ry*0.707]);
+      }
+      item.outline = outline;
+      const rawDepth = Number(item.depth);
+      const axisIndex = item.axis === "x" ? 0 : item.axis === "y" ? 1 : 2;
+      item.depth = Number.isFinite(rawDepth)
+        ? Math.max(0.005, Math.min(20, Math.abs(rawDepth)))
+        : Math.max(0.05, Math.min(20, item.scale[axisIndex]));
     }
     if (item.type === "lathe") {
       if (!validAxis || !Array.isArray(item.profile) || item.profile.length < 3 || item.profile.length > 64 ||
