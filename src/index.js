@@ -163,7 +163,7 @@ async function findCommonsReferences(prompt) {
   // "yellow Ford Mustang" and often returns no usable source image.
   const query = prompt.replace(/\\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\\b/gi, " ")
     .replace(/\\s+/g, " ").trim() || prompt;
-  const searches = [query + " front view", query + " side view", query + " rear view", query, query + " car"];
+  const searches = [query + " front view", query + " side view", query + " rear view", query + " interior", query, query + " car"];
   const found = [];
   const seen = new Set();
   const junk = /\\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\\b/i;
