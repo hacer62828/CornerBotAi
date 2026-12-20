@@ -158,14 +158,17 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 async function findCommonsReferences(prompt) {
-  const query = prompt.replace(/\\b(make|create|build|model|generate|a|an|the|of|for|please)\\b/gi, " ")
+  // Remove request verbs and paint colours before Commons search. Otherwise
+  // a prompt such as "make a yellow Ford Mustang" searches for the rare phrase
+  // "yellow Ford Mustang" and often returns no usable source image.
+  const query = prompt.replace(/\\b(make|create|build|model|generate|a|an|the|of|for|please|yellow|gold|blue|black|white|green|red|silver|grey|gray)\\b/gi, " ")
     .replace(/\\s+/g, " ").trim() || prompt;
-  const searches = [query + " front view", query + " side view", query + " rear view", query];
+  const searches = [query + " front view", query + " side view", query + " rear view", query, query + " car"];
   const found = [];
   const seen = new Set();
   const junk = /\\b(logo|badge|emblem|brochure|manual|catalog|specification|diagram|drawing|blueprint|poster|screenshot|map|document|magazine|newspaper|advertisement)\\b/i;
   const tokens = [...new Set(query.toLowerCase().match(/[a-z0-9]+/g) || [])]
-    .filter(token => !["car","vehicle","automobile"].includes(token));
+    .filter(token => !["car","vehicle","automobile","front","side","rear","view"].includes(token) && !/^\\d{2,4}$/.test(token));
   for (const searchTerm of searches) {
     try {
       const url = new URL("https://commons.wikimedia.org/w/api.php");
