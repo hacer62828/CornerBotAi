@@ -1078,7 +1078,10 @@ def main():
     # Imported source geometry and its existing materials/textures are preserved.
 
     floor = None
-    if plan.get("ground", True):
+    # Complete environments already contain their own ground; an added studio
+    # plane can cut through a city, beach, terrain or other full scene.
+    is_environment = str(source.get("category", "")).lower() == "environment"
+    if plan.get("ground", True) and not is_environment:
         bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.02))
         floor = bpy.context.object
         floor.name = "Studio ground"
@@ -1101,19 +1104,34 @@ def main():
     camera_target = fit_camera_to_model(camera, camera_target)
     bpy.context.scene.camera = camera
 
-    add_area_light("Key light", (4, -5, 8), 1250, 6, camera_target)
-    add_area_light("Fill light", (-5, -2, 4), 750, 5, camera_target)
-    add_area_light("Rim light", (1, 5, 6), 1100, 4, camera_target)
+    # Scale the studio rig to the imported asset bounds. Fixed-size lights
+    # work for a small prop but barely illuminate a full city or beach scene.
+    bounds = []
+    for obj in bpy.context.scene.objects:
+        if obj.type in {"MESH", "CURVE"}:
+            try:
+                bounds.extend(obj.matrix_world @ Vector(corner) for corner in obj.bound_box)
+            except Exception:
+                pass
+    if bounds:
+        span = max((max(v[i] for v in bounds) - min(v[i] for v in bounds) for i in range(3)), default=4.0)
+        light_scale = max(1.0, min(18.0, span / 4.0))
+    else:
+        light_scale = 1.0
+    power_scale = light_scale * light_scale
+    add_area_light("Key light", (4*light_scale, -5*light_scale, 8*light_scale), min(18000, 1250*power_scale), 6*light_scale, camera_target)
+    add_area_light("Fill light", (-5*light_scale, -2*light_scale, 4*light_scale), min(12000, 750*power_scale), 5*light_scale, camera_target)
+    add_area_light("Rim light", (1*light_scale, 5*light_scale, 6*light_scale), min(16000, 1100*power_scale), 4*light_scale, camera_target)
 
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 48
+    scene.cycles.samples = 80
     scene.cycles.use_denoising = True
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.025
-    scene.render.resolution_x = 1024
-    scene.render.resolution_y = 1024
+    scene.cycles.adaptive_threshold = 0.015
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 1280
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.film_transparent = False
@@ -1123,7 +1141,7 @@ def main():
     scene.world = world
     world.use_nodes = True
     world.node_tree.nodes["Background"].inputs["Color"].default_value = tuple(plan.get("background_color", [0.018, 0.022, 0.03, 1]))
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.35
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.5
 
     try:
         scene.view_settings.view_transform = "AgX"
