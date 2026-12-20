@@ -349,8 +349,14 @@ async function makeReferenceScenePlan(env, prompt, existing) {
   }
   plan.request = prompt;
   plan.references = references.map(({ title, pageUrl, license, author }) => ({ title, pageUrl, license, author }));
-  plan.model_image_url = references.find(reference => reference.imageUrl)?.imageUrl || null;
-  plan.model_image_title = references.find(reference => reference.imageUrl)?.title || null;
+  // Keep the real image URLs for the Blender runner. Blender imports these as
+  // temporary viewport guides while its Python modeling script builds meshes.
+  // The guides are removed before the final .blend and GLB are saved.
+  plan.model_reference_images = references
+    .filter(reference => typeof reference.imageUrl === "string" && reference.imageUrl.startsWith("https://"))
+    .map(({ title, imageUrl, pageUrl }) => ({ title, imageUrl, pageUrl }));
+  plan.model_image_url = plan.model_reference_images[0]?.imageUrl || null;
+  plan.model_image_title = plan.model_reference_images[0]?.title || null;
   plan.referenceImageCount = content.filter(part => part.type === "image_url").length;
   return plan;
 }
