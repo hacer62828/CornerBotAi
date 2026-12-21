@@ -83,6 +83,18 @@ The live Worker has these bindings/secrets:
 
 The GitHub workflow is `.github/workflows/blender-render.yml`. It must remain on the repository's default branch because the Worker dispatches it from `main`.
 
+### Upload your own model
+
+In 3D Studio, use **Upload your own model** to choose a model file from your phone or computer. Corner Bot passes that exact file to the temporary GitHub Actions runner, imports it into Blender, then creates the editable `.blend` project, a PNG preview, and a GLB preview.
+
+- Supported inputs: `.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, and `.ply`.
+- Maximum upload size: 80 MiB.
+- GLB is the simplest option because geometry and textures are normally bundled in one file.
+- For OBJ/GLTF/FBX models with separate material or texture files, upload a ZIP containing the model and all companion files while preserving their folder structure.
+- Temporary uploads are stored in KV in small chunks, removed after a successful render, and expire automatically after four hours if a job does not finish.
+
+The built-in public model search remains available as an alternative. A user-uploaded file takes priority and is imported directly rather than replaced by an automatically searched model.
+
 ### API flow
 
 1. `POST /v1/3d/jobs` with `{"prompt":"Create a detailed rally car" }` and `Authorization: Bearer YOUR_API_KEY`.
