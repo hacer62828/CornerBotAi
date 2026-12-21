@@ -648,8 +648,8 @@ async function uploadSourceModel(request, env) {
   const encodedName = request.headers.get("x-file-name") || "";
   let fileName = "";
   try { fileName = decodeURIComponent(encodedName); } catch { fileName = encodedName; }
-  fileName = fileName.replace(/\\/g,"/").split("/").pop().replace(/[\\u0000-\\u001f\\u007f]/g,"").trim().slice(0,180);
-  const extensionMatch = fileName.match(/\\.([a-z0-9]+)$/i);
+  fileName = fileName.replace(/\\/g,"/").split("/").pop().replace(/[\u0000-\u001f\u007f]/g,"").trim().slice(0,180);
+  const extensionMatch = fileName.match(/\.([a-z0-9]+)$/i);
   const extension = extensionMatch ? extensionMatch[1].toLowerCase() : "";
   if (!fileName || !MODEL_UPLOAD_EXTENSIONS.has(extension)) {
     return json({error:{message:"Choose a GLB, GLTF, OBJ, FBX, STL, PLY, DAE, or ZIP model file."}},400);
@@ -777,7 +777,7 @@ async function internalUploadedModel(request, env, jobId) {
       } catch(error) { controller.error(error); }
     }
   });
-  const safeName=String(upload.fileName||"uploaded-model").replace(/[\\r\\n"]/g,"_");
+  const safeName=String(upload.fileName||"uploaded-model").replace(/[\r\n"]/g,"_");
   return new Response(stream,{headers:{
     "content-type":"application/octet-stream",
     "content-length":String(upload.size||""),
