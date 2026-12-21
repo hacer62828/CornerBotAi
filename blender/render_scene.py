@@ -1185,6 +1185,51 @@ def import_cityjson(filepath):
     return imported
 
 
+def import_source_model(filepath, model_format):
+    """Import a user-supplied model format and return its newly created objects."""
+    model_format = str(model_format or Path(filepath).suffix.lstrip(".")).lower()
+    bpy.ops.object.select_all(action="DESELECT")
+
+    if model_format in ("glb", "gltf"):
+        bpy.ops.import_scene.gltf(filepath=filepath)
+    elif model_format == "fbx":
+        if not hasattr(bpy.ops.import_scene, "fbx"):
+            raise RuntimeError("This Blender build does not include the FBX importer.")
+        bpy.ops.import_scene.fbx(filepath=filepath)
+    elif model_format == "obj":
+        if hasattr(bpy.ops.wm, "obj_import"):
+            bpy.ops.wm.obj_import(filepath=filepath)
+        elif hasattr(bpy.ops.import_scene, "obj"):
+            bpy.ops.import_scene.obj(filepath=filepath)
+        else:
+            raise RuntimeError("This Blender build does not include the OBJ importer.")
+    elif model_format == "stl":
+        if hasattr(bpy.ops.wm, "stl_import"):
+            bpy.ops.wm.stl_import(filepath=filepath)
+        elif hasattr(bpy.ops.import_mesh, "stl"):
+            bpy.ops.import_mesh.stl(filepath=filepath)
+        else:
+            raise RuntimeError("This Blender build does not include the STL importer.")
+    elif model_format == "ply":
+        if hasattr(bpy.ops.wm, "ply_import"):
+            bpy.ops.wm.ply_import(filepath=filepath)
+        elif hasattr(bpy.ops.import_mesh, "ply"):
+            bpy.ops.import_mesh.ply(filepath=filepath)
+        else:
+            raise RuntimeError("This Blender build does not include the PLY importer.")
+    elif model_format == "dae":
+        if not hasattr(bpy.ops.wm, "collada_import"):
+            raise RuntimeError("This Blender build does not include the COLLADA/DAE importer.")
+        bpy.ops.wm.collada_import(filepath=filepath)
+    else:
+        raise RuntimeError("Unsupported uploaded model format: ." + model_format)
+
+    imported = list(bpy.context.selected_objects)
+    if not imported:
+        imported = [obj for obj in bpy.context.scene.objects if obj.type in {"MESH", "CURVE", "EMPTY"}]
+    return imported
+
+
 def main():
     args = arguments()
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
@@ -1205,13 +1250,11 @@ def main():
     reference_collection = None
     if args.model_file and Path(args.model_file).is_file():
         source = json.loads(Path(args.model_manifest).read_text(encoding="utf-8")) if args.model_manifest else {}
-        if str(source.get("format","glb")).lower()=="cityjson":
-            imported=import_cityjson(args.model_file)
+        model_format = str(source.get("format") or Path(args.model_file).suffix.lstrip(".")).lower()
+        if model_format == "cityjson":
+            imported = import_cityjson(args.model_file)
         else:
-            bpy.ops.import_scene.gltf(filepath=args.model_file)
-            imported = list(bpy.context.selected_objects)
-            if not imported:
-                imported = [obj for obj in bpy.context.scene.objects if obj.type in {"MESH","CURVE","EMPTY"}]
+            imported = import_source_model(args.model_file, model_format)
         if not any(obj.type == "MESH" for obj in imported):
             raise RuntimeError("The downloaded source model imported without editable mesh geometry.")
         scene = bpy.context.scene
@@ -1310,6 +1353,13 @@ def main():
         pass
 
     scene.render.image_settings.color_mode = "RGBA"
+    # Imported OBJ/FBX/DAE assets may reference textures extracted beside the
+    # source file. Pack them into the .blend so the project stays portable.
+    try:
+        bpy.ops.file.pack_all()
+        print("Packed imported textures and image assets into the .blend project.")
+    except Exception as error:
+        print("Texture packing warning:", error)
     bpy.ops.wm.save_as_mainfile(filepath=args.blend_out)
     bpy.ops.render.render(write_still=True)
 
