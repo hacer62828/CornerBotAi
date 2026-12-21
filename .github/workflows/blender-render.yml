@@ -42,8 +42,80 @@ jobs:
             "$API_BASE/internal/blender/jobs/$JOB_ID/scene" \
             -o /tmp/cornerbot-scene.json
           MODEL_REQUEST=$(python3 -c 'import json; p=json.load(open("/tmp/cornerbot-scene.json")); print(p.get("request") or p.get("title") or "")')
+          UPLOADED_MODEL=$(python3 -c 'import json; p=json.load(open("/tmp/cornerbot-scene.json")); print("yes" if p.get("uploadedModel") else "no")')
           SELECTED_MODEL=$(python3 -c 'import json; p=json.load(open("/tmp/cornerbot-scene.json")); print("yes" if p.get("selectedSourceModel") else "no")')
-          if [ "$SELECTED_MODEL" = "yes" ]; then
+          MODEL_FILE=/tmp/cornerbot-source-model.glb
+          if [ "$UPLOADED_MODEL" = "yes" ]; then
+            echo "Downloading the model file uploaded by the user."
+            curl --fail-with-body --retry 3 \
+              -H "Authorization: Bearer $JOB_ID" \
+              "$API_BASE/internal/blender/jobs/$JOB_ID/upload" \
+              -o /tmp/cornerbot-user-upload
+            python3 - <<'PY'
+          import json, stat, zipfile
+          from pathlib import Path, PurePosixPath
+
+          scene=json.load(open("/tmp/cornerbot-scene.json",encoding="utf-8"))
+          meta=scene.get("uploadedModel") or {}
+          original_name=str(meta.get("fileName") or "uploaded-model.glb")
+          extension=str(meta.get("extension") or Path(original_name).suffix.lstrip(".")).lower()
+          supported={".glb",".gltf",".fbx",".obj",".stl",".ply",".dae"}
+          upload=Path("/tmp/cornerbot-user-upload")
+          if not upload.is_file() or upload.stat().st_size < 8:
+              raise SystemExit("Uploaded model file is missing or empty.")
+          model_path=upload
+          if extension=="zip":
+              destination=Path("/tmp/cornerbot-uploaded-model")
+              destination.mkdir(parents=True,exist_ok=True)
+              total=0
+              with zipfile.ZipFile(upload) as archive:
+                  entries=archive.infolist()
+                  if len(entries)>4000:
+                      raise SystemExit("Model ZIP contains too many files (maximum 4,000).")
+                  for entry in entries:
+                      normalized=entry.filename.replace("\\","/")
+                      relative=PurePosixPath(normalized)
+                      mode=(entry.external_attr >> 16) & 0xFFFF
+                      if relative.is_absolute() or any(part in ("..","") for part in relative.parts) or (relative.parts and relative.parts[0].endswith(":")):
+                          raise SystemExit("Model ZIP contains an unsafe file path.")
+                      if stat.S_ISLNK(mode):
+                          raise SystemExit("Model ZIP contains a symbolic link; upload a normal asset bundle.")
+                      if entry.is_dir():
+                          continue
+                      total += entry.file_size
+                      if total > 256*1024*1024:
+                          raise SystemExit("Unpacked model bundle exceeds the 256 MiB safety limit.")
+                      archive.extract(entry,destination)
+              priorities={".glb":0,".gltf":1,".fbx":2,".obj":3,".stl":4,".ply":5,".dae":6}
+              candidates=[path for path in destination.rglob("*") if path.is_file() and path.suffix.lower() in priorities]
+              if not candidates:
+                  raise SystemExit("ZIP contains no supported model. Include a GLB, GLTF, FBX, OBJ, STL, PLY, or DAE file.")
+              candidates.sort(key=lambda path:(priorities[path.suffix.lower()],-path.stat().st_size))
+              model_path=candidates[0]
+          elif "."+extension not in supported:
+              raise SystemExit("Unsupported uploaded model format: ."+extension)
+          else:
+              destination=Path("/tmp/cornerbot-uploaded-model")
+              destination.mkdir(parents=True,exist_ok=True)
+              model_path=destination/("uploaded-model."+extension)
+              model_path.write_bytes(upload.read_bytes())
+          if not model_path.is_file() or model_path.stat().st_size < 8:
+              raise SystemExit("The uploaded archive did not contain a usable model file.")
+          manifest={
+              "source":"User upload",
+              "title":original_name[:180],
+              "assetPage":"",
+              "license":"User-supplied asset; original licence not independently verified",
+              "format":model_path.suffix.lower().lstrip("."),
+              "sourceProvider":"user upload",
+              "sourceNote":"Imported directly from the file supplied in Corner Bot 3D Studio."
+          }
+          Path("/tmp/cornerbot-model-source.json").write_text(json.dumps(manifest),encoding="utf-8")
+          Path("/tmp/cornerbot-model-file-path.txt").write_text(str(model_path),encoding="utf-8")
+          print("Prepared uploaded model:",original_name,"->",model_path,"bytes:",model_path.stat().st_size)
+          PY
+            MODEL_FILE=$(cat /tmp/cornerbot-model-file-path.txt)
+          elif [ "$SELECTED_MODEL" = "yes" ]; then
             python3 - <<'PY'
           import json, re
           from pathlib import Path
@@ -98,6 +170,7 @@ jobs:
               exit 1
             fi
           fi
+          echo "model_file=$MODEL_FILE" >> "$GITHUB_OUTPUT"
           python3 - <<'PY'
           import json, os, re, urllib.request
           from pathlib import Path
@@ -221,7 +294,7 @@ jobs:
         run: |
           set -euo pipefail
           export PYTHONPATH="/usr/lib/python3/dist-packages:${PYTHONPATH:-}"
-          BLENDER_ARGS=(--plan /tmp/cornerbot-scene.json --reference-images /tmp/cornerbot-reference-paths.json --model-file /tmp/cornerbot-source-model.glb --model-manifest /tmp/cornerbot-model-source.json --blend-out /tmp/cornerbot-project.blend --preview-out /tmp/cornerbot-preview.png --glb-out /tmp/cornerbot-model.glb)
+          BLENDER_ARGS=(--plan /tmp/cornerbot-scene.json --reference-images /tmp/cornerbot-reference-paths.json --model-file "${{ steps.source.outputs.model_file }}" --model-manifest /tmp/cornerbot-model-source.json --blend-out /tmp/cornerbot-project.blend --preview-out /tmp/cornerbot-preview.png --glb-out /tmp/cornerbot-model.glb)
           blender --background --python blender/render_scene.py -- "${BLENDER_ARGS[@]}"
 
           python - <<'PY'
