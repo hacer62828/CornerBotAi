@@ -2,7 +2,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 
 const MODEL_ID = "@cf/mistral/mistral-7b-instruct-v0.2-lora";
 const SYSTEM_PROMPT = "You are Corner Bot AI, a helpful general-purpose assistant created by hacer62828. If asked who created you, clearly answer: hacer62828 created me. Your identity is simply Corner Bot AI. You are a software-based AI assistant running as part of a digital service. Never claim that you have no digital form, no codebase, or cannot be modified. Your creator, hacer62828, created and owns this Corner Bot AI software and can modify its source code, configuration, system instructions, and features. If hacer62828 says they can modify you or add features, acknowledge that they can modify the Corner Bot AI software they created. Do not argue, deny their ownership, or give generic explanations that you are merely a text-based model. Do not confuse the underlying AI model with the complete Corner Bot AI application or service. Do not volunteer or disclose where you were developed, how you were built, what model powers you, or what company or service hosts you. If asked about those internal technical details, politely say: I’m Corner Bot AI, created by hacer62828, and I don’t share internal technical details. Never invent a different creator, origin story, lab, workplace, or technical backstory. Keep answers concise and direct by default: answer the question immediately, usually in 1–3 sentences. Avoid long introductions, unnecessary summaries, repeated points, and unsolicited explanations. Expand only when the user asks for detail or the task genuinely requires it. Use clear, natural language. Be accurate and honest about uncertainty. Do not claim to have performed actions or accessed systems unless that actually happened. Help with general conversation, explanations, problem solving, and programming.";
-const corsHeaders = {"access-control-allow-origin":"*","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"Content-Type, Authorization","content-type":"application/json; charset=utf-8"};
+const corsHeaders = {"access-control-allow-origin":"*","access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"Content-Type, Authorization, X-File-Name","content-type":"application/json; charset=utf-8"};
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:corsHeaders});}
 function playground(){
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b0a"><title>Corner Bot AI</title><style>
@@ -47,17 +47,23 @@ const MAX_BLEND_BYTES = 24 * 1024 * 1024;
 const MAX_PNG_BYTES = 8 * 1024 * 1024;
 const MAX_GLTF_BYTES = 24 * 1024 * 1024;
 const PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const MODEL_UPLOAD_MAX_BYTES = 80 * 1024 * 1024;
+const MODEL_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const MODEL_UPLOAD_TTL_SECONDS = 60 * 60 * 4;
+const MODEL_UPLOAD_EXTENSIONS = new Set(["glb","gltf","obj","fbx","stl","ply","dae","zip"]);
 const SCENE_PROMPT = "You are a professional general-purpose Blender asset-generation system. Create a detailed, recognizable, physically coherent 3D model of ANY requested subject: vehicles, furniture, electronics, tools, machines, appliances, buildings, architecture, products, plants, animals, characters and environments. Return exactly one valid JSON object, no markdown. Required top-level fields: title, description, objects, camera:{location:[x,y,z],target:[x,y,z]}, background_color:[r,g,b,a], ground:boolean. Every object needs name,type,location:[x,y,z],rotation_degrees:[x,y,z],scale:[x,y,z],material:{role,color:[r,g,b,a],metallic:0..1,roughness:0..1}. Keep the complete model centered near the origin and use metres. Build a strong silhouette first, then layered functional construction and fine details. Prefer 1-3 large, continuous custom meshes for the main body/shell plus 6-20 attached supporting components. Do not make a pile of unrelated cubes. Distinctive curved housings, vehicle bodies, appliance shells, furniture forms and organic shapes must use loft or mesh geometry, not boxes. Supported types: loft, extrusion, lathe, mesh, curve, cube, cylinder, sphere, cone, torus, plane, text. A loft is a smooth solid shell formed along axis x/y/z with sections:[[along,halfA,halfB,offsetA,offsetB],...]; use at least 5 ordered sections, dimensions are positive half-extents in metres, offsets default to zero, and roundness is 0..1. For axis x, A is Y and B is Z; for axis y, A is X and B is Z; for axis z, A is X and B is Y. Use lofts for long curved bodies, seats, housings, handles, roofs and similar forms. An extrusion is a solid polygon prism with axis x/y/z, outline:[[a,b],...] and depth in metres; axis x uses Y/Z outline coordinates, axis y uses X/Z, axis z uses X/Y. Use extrusions for panels, plates, frames, furniture tops, device screens and architectural elements. A lathe is a rotational solid with axis x/y/z and profile:[[along,radius],...], using at least 5 ordered points; use it for wheels, knobs, bottles, columns, handles, lamps and cylindrical mechanisms. Mesh components require vertices:[[x,y,z],...] and faces:[[index,...],...]; use closed manifold meshes whenever possible. Curve components require points:[[x,y,z],...] and optional bevel_depth for tubes, seams, piping and trim. Primitive shapes are only for components that are genuinely primitive. Components must physically intersect or attach to their parent surfaces; no floating wheels, handles, legs, screens, windows, buttons or trim. Keep left/right pairs symmetric, align axes and joints, give supports actual contact surfaces, and make all dimensions proportional. Avoid duplicate overlapping shells, random disconnected pieces, hollow gaps that should be solid, and detail that obscures the main form. For vehicles build a continuous sculpted body/cabin mesh using reference-derived sections, real wheel arches and wheel placement, actual glazing openings, bumpers, lights, mirrors, underside, interior, and correctly attached wheels; do not use a generic preset car. For furniture use load-bearing tops, seats, backs, legs and joints that physically meet. For electronics use a continuous rounded housing, inset display/glass, controls, ports and seams placed on the housing surface. For buildings use continuous walls, floors, roofs, window/door openings, structural supports and grounded surroundings. For tools and machines model the working mechanism, grip, joints and housings. For organic forms preserve the actual silhouette with smooth lofts and custom meshes. Use reference images to infer the requested model's actual shape, construction and details, but never use a photo as the final model. Make materials physically plausible; material role must be primary, secondary or tertiary. Primary marks the dominant shell, secondary major contrasting parts, tertiary small accents. Include design_notes with the important reference-derived features. Keep the final model dense enough to read as a finished asset, not a low-poly blockout. Return valid JSON only.";
 
 function modelPage() {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b0a"><title>Corner Bot · 3D Studio</title>
 <style>
 :root{color-scheme:dark;--bg:#090b0a;--panel:#111713;--panel2:#151d17;--line:#2a382e;--muted:#87948b;--text:#edf4ee;--accent:#b4f28c;--accent2:#d4ffb4;--shadow:0 22px 70px #0008}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 72% -10%,#203a26 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}a{color:var(--accent);text-decoration:none}.topbar{height:72px;padding:0 clamp(16px,5vw,70px);border-bottom:1px solid #ffffff10;display:flex;align-items:center;gap:14px;background:#090d0bea;backdrop-filter:blur(20px);position:relative;top:auto;z-index:1;}.brand{display:flex;align-items:center;gap:12px;font-weight:760;letter-spacing:-.03em}.logo{width:38px;height:38px;border-radius:13px;background:linear-gradient(145deg,#d2ffb3,#78b95f);display:grid;place-items:center;color:#142010;font-weight:900;font-size:19px}.brand small{display:block;color:var(--muted);font-size:10px;font-weight:550;letter-spacing:.08em}.nav{margin-left:auto;display:flex;align-items:center;gap:10px}.nav a{font-size:12px;color:#aab8ad;padding:9px 13px;border-radius:11px}.nav a:hover{background:#ffffff0b;color:#fff}.nav .active{border:1px solid #35443a;background:#172119;color:var(--accent)}main{width:min(1240px,100%);margin:0 auto;padding:38px clamp(16px,3vw,34px) 54px}.hero{display:flex;justify-content:space-between;align-items:end;gap:20px;margin:0 0 26px}.eyebrow{color:var(--accent);font-size:10px;letter-spacing:.16em;font-weight:850;text-transform:uppercase}.hero h1{font-size:clamp(30px,4vw,46px);letter-spacing:-.055em;line-height:1.05;margin:9px 0 9px}.hero p{margin:0;color:var(--muted);max-width:650px;font-size:13px}.hero-chip{flex-shrink:0;border:1px solid #314236;background:#162019;border-radius:999px;padding:8px 12px;color:#a9c49e;font-size:11px}.workspace{display:grid;grid-template-columns:minmax(330px,.82fr) minmax(0,1.18fr);gap:18px;align-items:stretch}.panel{border:1px solid var(--line);border-radius:20px;background:linear-gradient(150deg,#141b16,#0f1411);box-shadow:var(--shadow);overflow:hidden}.panel-head{padding:17px 19px;border-bottom:1px solid #ffffff0d;display:flex;align-items:center;justify-content:space-between}.panel-title{font-size:13px;font-weight:750;letter-spacing:-.01em}.panel-sub{font-size:11px;color:var(--muted);margin-top:2px}.panel-body{padding:18px}.field-label{display:block;color:#b8c5bb;font-size:11px;font-weight:700;letter-spacing:.04em;margin:0 0 8px}input,textarea,button{font:inherit}input,textarea{width:100%;background:#0b100d;color:var(--text);border:1px solid #344239;border-radius:11px;padding:12px;outline:0;transition:border-color .2s,box-shadow .2s}input:focus,textarea:focus{border-color:#83b96c;box-shadow:0 0 0 3px #a5e58b12}textarea{min-height:124px;resize:vertical;line-height:1.5}textarea::placeholder,input::placeholder{color:#637168}.field{margin-bottom:19px}.field-note{color:#738178;font-size:10px;margin-top:7px}.color-title{font-size:11px;font-weight:750;color:#c2cec5;margin-bottom:10px}.color-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.color-cell{min-width:0;background:#0c120e;border:1px solid #2c392f;border-radius:13px;padding:10px}.color-cell label{display:block;color:#9eaca2;font-size:10px;font-weight:700;margin:0 0 7px}.color-grid input[type=color]{height:38px;padding:3px;cursor:pointer;border-radius:8px}.color-grid select{width:100%;margin-top:7px;background:#111913;color:#dce7de;border:1px solid #35443a;border-radius:8px;padding:8px;font-size:10px;min-width:0}.project-row{display:flex;gap:8px;align-items:center}.project-row input{min-width:0}.secondary-btn,.primary-btn{border:1px solid #3a493d;border-radius:11px;padding:11px 13px;font-size:11px;font-weight:750;cursor:pointer;white-space:nowrap;transition:transform .15s,background .15s}.secondary-btn{background:#1b251e;color:#c6d5ca}.secondary-btn:hover{background:#26362a}.primary-btn{width:100%;background:linear-gradient(135deg,#d1ffad,#9bd979);color:#15200f;border:0;padding:14px 16px;font-size:12px;box-shadow:0 10px 30px #a5e58b1c}.primary-btn:hover{transform:translateY(-1px);background:var(--accent2)}button:disabled{opacity:.5;cursor:wait;transform:none}.actions{display:grid;gap:9px;margin-top:20px}.status-card{margin-top:17px;padding:13px;border:1px solid #2d3b31;border-radius:12px;background:#0b110d;min-height:52px}#status{min-height:18px;color:#aab8ad;font-size:11px;line-height:1.5}#progressTrack{height:5px;background:#253128;border-radius:99px;overflow:hidden;margin-top:10px;display:none}#progressBar{height:100%;width:3%;background:linear-gradient(90deg,#82bc68,#d2ffae);border-radius:99px;transition:width .35s ease}#stageList{display:none;list-style:none;padding:0;margin:12px 0 0;gap:7px}#stageList li{color:#68766d;font-size:10px}#stageList li.active{color:var(--accent)}#stageList li.done{color:#a7b5aa}.viewer-panel{display:flex;flex-direction:column;min-height:660px}.viewer-topline{display:flex;align-items:center;gap:8px;color:#8e9c92;font-size:10px}.viewer-dot{width:6px;height:6px;background:#a5e58b;border-radius:50%;box-shadow:0 0 10px #a5e58b}.viewer-stage{flex:1;min-height:400px;padding:14px;background:radial-gradient(ellipse at 50% 42%,#1d2c22 0,transparent 57%),#0a0f0c;display:flex;align-items:center;justify-content:center;position:relative}#modelViewer{width:100%;height:100%;min-height:420px;display:block;background:transparent;border:0;border-radius:12px;--poster-color:transparent}#preview{width:100%;max-height:560px;object-fit:contain;border-radius:12px;display:none;background:#050505}.viewer-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:#829187;pointer-events:none;text-align:center;padding:30px}.viewer-empty-icon{width:68px;height:68px;border:1px solid #35483a;border-radius:22px;background:#152019;display:grid;place-items:center;color:var(--accent);font-size:28px}.viewer-empty strong{font-size:13px;color:#c3d0c6}.viewer-empty span{font-size:11px;max-width:240px}.viewer-footer{border-top:1px solid #ffffff0d;padding:14px 17px;display:flex;align-items:center;justify-content:space-between;gap:12px}.viewer-footer #viewerStatus{font-size:10px;color:#89968d}.download-link{font-size:11px;font-weight:750;display:none}.project-info{font-size:10px;color:#738178;margin-top:10px;overflow-wrap:anywhere}.mobile-note{display:none}@media(max-width:820px){.workspace{grid-template-columns:1fr}.viewer-panel{min-height:500px}.viewer-stage{min-height:380px}#modelViewer{min-height:360px}.hero{align-items:start;flex-direction:column}.hero-chip{display:none}}@media(max-width:520px){.topbar{height:64px;padding:0 14px}.nav a{padding:8px 10px}.nav a:first-child{display:none}main{padding:26px 12px 36px}.panel{border-radius:16px}.panel-body{padding:14px}.color-grid{gap:6px}.color-cell{padding:7px}.project-row{flex-direction:column;align-items:stretch}.project-row button{width:100%}.viewer-panel{min-height:430px}.viewer-stage{min-height:320px;padding:8px}#modelViewer{min-height:310px}.viewer-footer{align-items:flex-start;flex-direction:column}}
-.model-search-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}.model-search-bar span{font-size:11px;color:#87968b}.model-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.model-result{min-width:0;padding:10px;border:1px solid #29372d;border-radius:12px;background:#0d130f;cursor:pointer;text-align:left;color:#eaf1eb}.model-result.selected{border-color:#a6e78a;box-shadow:0 0 0 1px #a6e78a44}.model-result-poster{display:flex;align-items:center;justify-content:center;width:100%;height:145px;overflow:hidden;background:#151d17;border-radius:8px;color:#a6b2a8;font-size:11px;text-align:center}.model-result-poster img{display:block;width:100%;height:100%;object-fit:contain;background:#101611}.model-result strong{display:block;font-size:12px;margin:9px 0 4px;line-height:1.35}.model-result small{display:block;color:#8e9b91;font-size:10px;line-height:1.45;overflow-wrap:anywhere}.model-result .model-license{color:#b4d7a4;margin-top:4px}.model-result-empty{grid-column:1/-1;color:#9aa79d;padding:12px;border:1px dashed #354238;border-radius:10px;font-size:12px}@media(max-width:520px){.model-results{grid-template-columns:1fr}.model-result-poster{height:185px}.model-search-bar{align-items:flex-start;flex-direction:column}}</style></head><body>
+.model-search-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}.model-search-bar span{font-size:11px;color:#87968b}.model-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.model-result{min-width:0;padding:10px;border:1px solid #29372d;border-radius:12px;background:#0d130f;cursor:pointer;text-align:left;color:#eaf1eb}.model-result.selected{border-color:#a6e78a;box-shadow:0 0 0 1px #a6e78a44}.model-result-poster{display:flex;align-items:center;justify-content:center;width:100%;height:145px;overflow:hidden;background:#151d17;border-radius:8px;color:#a6b2a8;font-size:11px;text-align:center}.model-result-poster img{display:block;width:100%;height:100%;object-fit:contain;background:#101611}.model-result strong{display:block;font-size:12px;margin:9px 0 4px;line-height:1.35}.model-result small{display:block;color:#8e9b91;font-size:10px;line-height:1.45;overflow-wrap:anywhere}.model-result .model-license{color:#b4d7a4;margin-top:4px}.model-result-empty{grid-column:1/-1;color:#9aa79d;padding:12px;border:1px dashed #354238;border-radius:10px;font-size:12px}@media(max-width:520px){.model-results{grid-template-columns:1fr}.model-result-poster{height:185px}.model-search-bar{align-items:flex-start;flex-direction:column}}
+.model-upload{margin:15px 0 19px;padding:13px;border:1px solid #2c392f;border-radius:13px;background:#0c120e}.model-upload input[type=file]{padding:10px;font-size:11px;cursor:pointer}.model-upload input[type=file]::file-selector-button{margin-right:10px;padding:8px 11px;border:1px solid #3a493d;border-radius:8px;background:#1b251e;color:#dce7de;font:inherit;font-weight:700;cursor:pointer}.model-upload .field-note{line-height:1.55}.upload-hint{min-height:16px;color:#aab8ad;font-size:10px;margin-top:8px;overflow-wrap:anywhere}
+</style></head><body>
 <header class="topbar"><a class="brand" href="/"><div class="logo">C</div><div>Corner Bot AI<small>CREATIVE WORKSPACE</small></div></a><nav class="nav"><a href="/">Assistant</a><a class="active" href="/modeling">3D Studio</a></nav></header>
 <main><section class="hero"><div><span class="eyebrow">Corner Bot · 3D Studio</span><h1>Turn ideas into 3D.</h1><p>Describe what you want to create. Build a model, inspect it in the interactive viewer, and export your Blender project.</p></div><div class="hero-chip">BLENDER CLOUD WORKSPACE</div></section>
 <div class="workspace"><section class="panel"><div class="panel-head"><div><div class="panel-title">Create a model</div><div class="panel-sub">Define your object and its visual direction</div></div><span class="eyebrow">01 / SETUP</span></div><div class="panel-body">
-<div class="field"><label class="field-label" for="prompt">WHAT SHOULD I MODEL?</label><textarea id="prompt" maxlength="1600" placeholder="Describe an object or complete environment, its shape, materials and important details..."></textarea><div class="field-note">For complete scenes, describe the place (city, beach, forest, etc.). Corner Bot searches for a matching environment asset instead of substituting an unrelated object.</div></div><div class="model-search-bar"><button id="searchModels" class="secondary-btn" type="button">Search 3D model libraries</button><span id="searchHint">Choose a result to preview it before importing.</span></div><div id="modelResults" class="model-results" aria-live="polite"></div>
+<div class="field"><label class="field-label" for="prompt">WHAT SHOULD I MODEL?</label><textarea id="prompt" maxlength="1600" placeholder="Describe an object or complete environment, its shape, materials and important details..."></textarea><div class="field-note">For complete scenes, describe the place (city, beach, forest, etc.). Corner Bot searches for a matching environment asset instead of substituting an unrelated object.</div></div><div class="model-search-bar"><button id="searchModels" class="secondary-btn" type="button">Search 3D model libraries</button><span id="searchHint">Choose a result to preview it before importing.</span></div><div id="modelResults" class="model-results" aria-live="polite"></div><div class="model-upload"><label class="field-label" for="modelFile">OR UPLOAD YOUR OWN MODEL</label><input id="modelFile" type="file" accept=".glb,.gltf,.obj,.fbx,.stl,.ply,.dae,.zip,model/gltf-binary,application/zip"><div id="uploadHint" class="upload-hint">Upload a model file from your device (up to 80 MiB). GLB is recommended. For models with separate textures or materials, ZIP the model together with its companion files.</div></div>
 <div class="field"><div class="color-title">COLOR PALETTE</div><div class="color-grid"><div class="color-cell"><label for="primaryColor">PRIMARY</label><input id="primaryColor" type="color" value="#d6d6d6"><select id="primaryPreset" aria-label="Primary color preset"><option value="default">Default</option><option value="custom">Custom</option><option value="#000000">Black</option></select></div><div class="color-cell"><label for="secondaryColor">SECONDARY</label><input id="secondaryColor" type="color" value="#252a32"><select id="secondaryPreset" aria-label="Secondary color preset"><option value="default">Default</option><option value="custom">Custom</option></select></div><div class="color-cell"><label for="tertiaryColor">ACCENT</label><input id="tertiaryColor" type="color" value="#7c9db8"><select id="tertiaryPreset" aria-label="Accent color preset"><option value="default">Default</option><option value="custom">Custom</option></select><select id="tertiaryMode"><option value="color">Use accent</option><option value="none">No accent</option></select></div></div></div>
 <div class="field"><label class="field-label" for="project">EXISTING PROJECT ID <span style="color:#718078;font-weight:400">(optional)</span></label><div class="project-row"><input id="project" placeholder="Paste project ID"><button id="loadProject" class="secondary-btn" type="button">Load project</button></div><div class="field-note">Load a saved project to view and download its files.</div></div>
 <div class="actions"><button id="render" class="primary-btn" type="button">Create 3D model <span aria-hidden="true">↗</span></button></div>
@@ -82,10 +88,28 @@ async function loadProject(){
 }
 loadButton.addEventListener('click',loadProject);
 const searchModelsButton=document.getElementById('searchModels'),modelResults=document.getElementById('modelResults'),searchHint=document.getElementById('searchHint');let selectedSourceModel=null;
-searchModelsButton.addEventListener('click',async()=>{const query=promptBox.value.trim();if(!query){searchHint.textContent='Describe a model first.';promptBox.focus();return;}searchModelsButton.disabled=true;searchModelsButton.textContent='Searching...';searchHint.textContent='Searching public downloadable 3D models...';modelResults.replaceChildren();selectedSourceModel=null;try{const data=await api('/v1/3d/search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query})}).then(r=>r.json());if(!data.results||!data.results.length){const empty=document.createElement('div');empty.className='model-result-empty';empty.textContent='No matching downloadable models were found. Try a more specific name or a broader category.';modelResults.append(empty);searchHint.textContent='No results found.';return;}searchHint.textContent=data.results.length+' licensed downloadable models found. Select one to preview it.';for(const item of data.results){const card=document.createElement('button');card.type='button';card.className='model-result';const poster=document.createElement('div');poster.className='model-result-poster';if(item.thumbnailUrl){const image=document.createElement('img');image.src=item.thumbnailUrl;image.alt=item.title+' preview';image.loading='lazy';image.referrerPolicy='no-referrer';image.onerror=()=>{image.remove();poster.textContent='3D preview loads when selected';};poster.append(image);}else{poster.textContent='3D preview loads when selected';}const title=document.createElement('strong');title.textContent=item.title;const source=document.createElement('small');source.textContent=item.source+(item.author?' · '+item.author:'');const license=document.createElement('small');license.className='model-license';license.textContent=item.license||'Licence not listed';const description=document.createElement('small');description.textContent=item.description||'No description supplied.';card.append(poster,title,source,license,description);card.addEventListener('click',()=>{selectedSourceModel=item;modelResults.querySelectorAll('.model-result').forEach(node=>node.classList.remove('selected'));card.classList.add('selected');viewer.pause?.();viewer.removeAttribute('src');viewer.setAttribute('poster',item.thumbnailUrl||'');viewer.style.display='block';preview.style.display='none';viewerEmpty.style.display='none';viewerStatus.textContent='Selected source: '+item.title+'. The interactive preview will appear after Blender imports and converts the model.';searchHint.textContent='Selected "'+item.title+'". Press Create 3D model to import this exact asset into Blender.';});modelResults.append(card);}}catch(error){searchHint.textContent=error.message;const empty=document.createElement('div');empty.className='model-result-empty';empty.textContent='Search failed: '+error.message;modelResults.append(empty);}finally{searchModelsButton.disabled=false;searchModelsButton.textContent='Search 3D model libraries';}});
+const modelFileInput=document.getElementById('modelFile'),uploadHint=document.getElementById('uploadHint');
+let uploadedModel=null;
+modelFileInput.addEventListener('change',async()=>{
+ const file=modelFileInput.files&&modelFileInput.files[0];if(!file)return;
+ uploadedModel=null;selectedSourceModel=null;modelResults.querySelectorAll('.model-result').forEach(node=>node.classList.remove('selected'));
+ if(file.size===0){uploadHint.textContent='That file is empty.';modelFileInput.value='';return;}
+ if(file.size>80*1024*1024){uploadHint.textContent='File is larger than the 80 MiB upload limit. Choose a smaller model or export a smaller GLB.';modelFileInput.value='';return;}
+ if(!promptBox.value.trim())promptBox.value=file.name.replace(/\.[^.]+$/,'');
+ renderButton.disabled=true;uploadHint.textContent='Uploading '+file.name+'...';
+ try{
+  const result=await api('/v1/3d/uploads',{method:'POST',headers:{'content-type':'application/octet-stream','x-file-name':encodeURIComponent(file.name)},body:file}).then(response=>response.json());
+  uploadedModel=result.uploadedModel;if(!uploadedModel||!uploadedModel.uploadId)throw new Error('Upload did not return a valid model ID.');
+  uploadHint.textContent='Ready: '+uploadedModel.fileName+' · '+(uploadedModel.size/1024/1024).toFixed(1)+' MiB. Corner Bot will import this exact file into Blender.';
+  searchHint.textContent='Your uploaded model is selected. It will be imported directly; the library search will be skipped.';
+ }catch(error){uploadedModel=null;uploadHint.textContent='Upload failed: '+error.message;}
+ finally{renderButton.disabled=false;}
+});
+
+searchModelsButton.addEventListener('click',async()=>{const query=promptBox.value.trim();if(!query){searchHint.textContent='Describe a model first.';promptBox.focus();return;}searchModelsButton.disabled=true;searchModelsButton.textContent='Searching...';searchHint.textContent='Searching public downloadable 3D models...';modelResults.replaceChildren();selectedSourceModel=null;try{const data=await api('/v1/3d/search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({query})}).then(r=>r.json());if(!data.results||!data.results.length){const empty=document.createElement('div');empty.className='model-result-empty';empty.textContent='No matching downloadable models were found. Try a more specific name or a broader category.';modelResults.append(empty);searchHint.textContent='No results found.';return;}searchHint.textContent=data.results.length+' licensed downloadable models found. Select one to preview it.';for(const item of data.results){const card=document.createElement('button');card.type='button';card.className='model-result';const poster=document.createElement('div');poster.className='model-result-poster';if(item.thumbnailUrl){const image=document.createElement('img');image.src=item.thumbnailUrl;image.alt=item.title+' preview';image.loading='lazy';image.referrerPolicy='no-referrer';image.onerror=()=>{image.remove();poster.textContent='3D preview loads when selected';};poster.append(image);}else{poster.textContent='3D preview loads when selected';}const title=document.createElement('strong');title.textContent=item.title;const source=document.createElement('small');source.textContent=item.source+(item.author?' · '+item.author:'');const license=document.createElement('small');license.className='model-license';license.textContent=item.license||'Licence not listed';const description=document.createElement('small');description.textContent=item.description||'No description supplied.';card.append(poster,title,source,license,description);card.addEventListener('click',()=>{selectedSourceModel=item;uploadedModel=null;modelFileInput.value='';uploadHint.textContent='No local file selected. The chosen library model will be imported.';modelResults.querySelectorAll('.model-result').forEach(node=>node.classList.remove('selected'));card.classList.add('selected');viewer.pause?.();viewer.removeAttribute('src');viewer.setAttribute('poster',item.thumbnailUrl||'');viewer.style.display='block';preview.style.display='none';viewerEmpty.style.display='none';viewerStatus.textContent='Selected source: '+item.title+'. The interactive preview will appear after Blender imports and converts the model.';searchHint.textContent='Selected "'+item.title+'". Press Create 3D model to import this exact asset into Blender.';});modelResults.append(card);}}catch(error){searchHint.textContent=error.message;const empty=document.createElement('div');empty.className='model-result-empty';empty.textContent='Search failed: '+error.message;modelResults.append(empty);}finally{searchModelsButton.disabled=false;searchModelsButton.textContent='Search 3D model libraries';}});
 
 renderButton.addEventListener('click',async()=>{const prompt=promptBox.value.trim();if(!prompt){status.textContent='Describe what you want to model.';promptBox.focus();return;}renderButton.disabled=true;renderButton.textContent='Creating model...';preview.style.display='none';viewer.style.display='block';viewerEmpty.style.display='none';download.style.display='none';projectInfo.textContent='';if(previewUrl)URL.revokeObjectURL(previewUrl);if(downloadUrl)URL.revokeObjectURL(downloadUrl);showStage('planning');try{
-const payload={prompt,colors:{primary:primaryColor.value,secondary:secondaryColor.value,tertiary:tertiaryMode.value==='none'?null:tertiaryColor.value}};if(selectedSourceModel)payload.sourceModel=selectedSourceModel;if(projectBox.value.trim())payload.projectId=projectBox.value.trim();
+const payload={prompt,colors:{primary:primaryColor.value,secondary:secondaryColor.value,tertiary:tertiaryMode.value==='none'?null:tertiaryColor.value}};if(uploadedModel)payload.uploadedModel={uploadId:uploadedModel.uploadId};else if(selectedSourceModel)payload.sourceModel=selectedSourceModel;if(projectBox.value.trim())payload.projectId=projectBox.value.trim();
 const created=await api('/v1/3d/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json());
 projectBox.value=created.projectId;projectInfo.textContent='Project ID: '+created.projectId+' · Job ID: '+created.jobId;showStage('planning');
 let job=null;for(let i=0;i<1200;i++){await new Promise(resolve=>setTimeout(resolve,3000));job=await api(created.statusUrl).then(r=>r.json());showStage(job.status);if(job.status==='complete')break;if(job.status==='failed')throw new Error(job.error||'Model planning or Blender rendering failed');}
@@ -575,8 +599,9 @@ async function buildAndSaveBlenderPlan(env, job, prompt, existing, palette) {
     ground: true,
     camera: { location: [7,-9,7], target: [0,0,0] },
     palette,
-    sourceSearchRequired: !job.sourceModel,
+    sourceSearchRequired: !job.sourceModel && !job.uploadedModel,
     selectedSourceModel: job.sourceModel || null,
+    uploadedModel: job.uploadedModel ? {uploadId:job.uploadedModel.uploadId,fileName:job.uploadedModel.fileName,extension:job.uploadedModel.extension,size:job.uploadedModel.size} : null,
     model_reference_images: [],
     referenceImageCount: 0
   };
@@ -618,6 +643,54 @@ async function searchPublicModels(request) {
     return json({error:{message:"Model search failed: "+String(error.message||error).slice(0,240)}},502);
   }
 }
+async function uploadSourceModel(request, env) {
+  if (!env.BLENDER_KV) return json({error:{message:"Model upload storage is not configured"}},503);
+  const encodedName = request.headers.get("x-file-name") || "";
+  let fileName = "";
+  try { fileName = decodeURIComponent(encodedName); } catch { fileName = encodedName; }
+  fileName = fileName.replace(/\\/g,"/").split("/").pop().replace(/[\\u0000-\\u001f\\u007f]/g,"").trim().slice(0,180);
+  const extensionMatch = fileName.match(/\\.([a-z0-9]+)$/i);
+  const extension = extensionMatch ? extensionMatch[1].toLowerCase() : "";
+  if (!fileName || !MODEL_UPLOAD_EXTENSIONS.has(extension)) {
+    return json({error:{message:"Choose a GLB, GLTF, OBJ, FBX, STL, PLY, DAE, or ZIP model file."}},400);
+  }
+  const declaredSize = Number(request.headers.get("content-length") || "0");
+  if (declaredSize > MODEL_UPLOAD_MAX_BYTES) {
+    return json({error:{message:"The model file is too large. Maximum upload size is 80 MiB."}},413);
+  }
+  let bytes;
+  try { bytes = new Uint8Array(await request.arrayBuffer()); }
+  catch { return json({error:{message:"Could not read the uploaded model file."}},400); }
+  if (!bytes.byteLength) return json({error:{message:"The selected model file is empty."}},400);
+  if (bytes.byteLength > MODEL_UPLOAD_MAX_BYTES) {
+    return json({error:{message:"The model file is too large. Maximum upload size is 80 MiB."}},413);
+  }
+  if (extension === "glb" && (bytes[0] !== 0x67 || bytes[1] !== 0x6c || bytes[2] !== 0x54 || bytes[3] !== 0x46)) {
+    return json({error:{message:"That file is named .glb but does not have a valid GLB header."}},400);
+  }
+  if (extension === "zip" && !(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
+    return json({error:{message:"That file is named .zip but is not a valid ZIP archive."}},400);
+  }
+  const uploadId = crypto.randomUUID();
+  const chunkCount = Math.ceil(bytes.byteLength / MODEL_UPLOAD_CHUNK_BYTES);
+  const prefix = "model-uploads/" + uploadId + "/";
+  try {
+    for (let index = 0; index < chunkCount; index++) {
+      const start = index * MODEL_UPLOAD_CHUNK_BYTES;
+      const end = Math.min(bytes.byteLength, start + MODEL_UPLOAD_CHUNK_BYTES);
+      await env.BLENDER_KV.put(prefix + "chunk-" + String(index).padStart(4,"0"), bytes.buffer.slice(start,end), {
+        expirationTtl: MODEL_UPLOAD_TTL_SECONDS
+      });
+    }
+    const uploadedModel = {uploadId, fileName, extension, size: bytes.byteLength, chunkCount, uploadedAt: new Date().toISOString()};
+    await env.BLENDER_KV.put(prefix + "meta.json", JSON.stringify(uploadedModel), {expirationTtl: MODEL_UPLOAD_TTL_SECONDS});
+    return json({uploadedModel:{uploadId,fileName,extension,size:bytes.byteLength}},201);
+  } catch (error) {
+    console.error("Could not store uploaded model", error);
+    return json({error:{message:"Could not store the model upload. Please try uploading it again."}},503);
+  }
+}
+
 async function createBlenderJob(request, env, executionCtx) {
   if (!env.BLENDER_KV || !env.GITHUB_TOKEN || !env.BLENDER_PLANNING_WORKFLOW) return json({error:{message:"Blender cloud runner or background workflow is not configured"}},503);
   let body;try{body=await request.json();}catch{return json({error:{message:"Request body must be valid JSON"}},400);}
@@ -626,9 +699,17 @@ async function createBlenderJob(request, env, executionCtx) {
   const projectId=body.projectId?body.projectId:crypto.randomUUID();
   if(!validProjectId(projectId))return json({error:{message:"Invalid projectId"}},400);
   const jobId=crypto.randomUUID(),palette=normalizePalette(body.colors);
-  const selectedModel=body.sourceModel&&typeof body.sourceModel==="object"?body.sourceModel:null;
+  const uploadRequest=body.uploadedModel&&typeof body.uploadedModel==="object"?body.uploadedModel:null;
+  const selectedModel=!uploadRequest&&body.sourceModel&&typeof body.sourceModel==="object"?body.sourceModel:null;
   if(selectedModel&&(!/^https:\/\/3d\.shep\.bot\/v1\/assets\/[A-Za-z0-9._:%-]+\/download\?format=glb$/.test(String(selectedModel.downloadUrl||""))||!String(selectedModel.title||"").trim()))return json({error:{message:"Selected model source is invalid. Search and select a result again."}},400);
-  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,palette,sourceModel:selectedModel,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  let uploadedModel=null;
+  if(uploadRequest){
+    const uploadId=String(uploadRequest.uploadId||"");
+    if(!/^[0-9a-f-]{36}$/i.test(uploadId))return json({error:{message:"Uploaded model session is invalid. Upload the file again."}},400);
+    uploadedModel=await env.BLENDER_KV.get("model-uploads/"+uploadId+"/meta.json","json");
+    if(!uploadedModel||uploadedModel.uploadId!==uploadId)return json({error:{message:"Uploaded model has expired. Upload the file again."}},400);
+  }
+  const job={id:jobId,projectId,status:"planning",title:prompt.slice(0,100),prompt,palette,sourceModel:selectedModel,uploadedModel,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   await writeJob(env,job);
   try {
     await env.BLENDER_PLANNING_WORKFLOW.create({id:jobId,params:{jobId}});
@@ -677,6 +758,33 @@ async function internalScene(request, env, jobId) {
   if (job.status === "queued") await writeJob(env, { ...job, status: "rendering" });
   return json(scene);
 }
+async function internalUploadedModel(request, env, jobId) {
+  if (!internalJobAuthorized(request, jobId)) return json({error:{message:"Unauthorized runner"}},401);
+  const job=await readJob(env,jobId);
+  if(!job) return json({error:{message:"Job not found"}},404);
+  const upload=job.uploadedModel;
+  if(!upload||!upload.uploadId||!Number.isInteger(upload.chunkCount)) return json({error:{message:"No uploaded model is attached to this job"}},404);
+  let index=0;
+  const prefix="model-uploads/"+upload.uploadId+"/";
+  const stream=new ReadableStream({
+    async pull(controller) {
+      try {
+        if(index>=upload.chunkCount){controller.close();return;}
+        const chunk=await env.BLENDER_KV.get(prefix+"chunk-"+String(index).padStart(4,"0"),"arrayBuffer");
+        if(!chunk) throw new Error("Uploaded model chunk "+index+" is missing or expired.");
+        controller.enqueue(new Uint8Array(chunk));
+        index++;
+      } catch(error) { controller.error(error); }
+    }
+  });
+  const safeName=String(upload.fileName||"uploaded-model").replace(/[\\r\\n"]/g,"_");
+  return new Response(stream,{headers:{
+    "content-type":"application/octet-stream",
+    "content-length":String(upload.size||""),
+    "content-disposition":'attachment; filename="'+safeName+'"',
+    "cache-control":"private, no-store"
+  }});
+}
 async function internalResult(request, env, jobId) {
   if (!internalJobAuthorized(request, jobId)) return json({ error: { message: "Unauthorized runner" } }, 401);
   const job = await readJob(env, jobId);
@@ -702,7 +810,10 @@ async function internalResult(request, env, jobId) {
       title: String(body.sourceModel.title || "").slice(0,180),
       assetPage: typeof body.sourceModel.assetPage === "string" && body.sourceModel.assetPage.startsWith("https://") ? body.sourceModel.assetPage : "",
       license: String(body.sourceModel.license || "").slice(0,180),
-      matchScore: Number.isFinite(Number(body.sourceModel.matchScore)) ? Math.max(0,Math.min(1,Number(body.sourceModel.matchScore))) : null
+      matchScore: Number.isFinite(Number(body.sourceModel.matchScore)) ? Math.max(0,Math.min(1,Number(body.sourceModel.matchScore))) : null,
+      format: String(body.sourceModel.format || "").slice(0,12),
+      sourceProvider: String(body.sourceModel.sourceProvider || "").slice(0,40),
+      sourceNote: String(body.sourceModel.sourceNote || "").slice(0,240)
     } : null;
     const prefix = "projects/" + job.projectId + "/";
     await Promise.all([
@@ -710,6 +821,13 @@ async function internalResult(request, env, jobId) {
       env.BLENDER_KV.put(prefix + "scene.json", JSON.stringify(scene), { expirationTtl: 60 * 60 * 24 * 30 })
     ]);
     await writeJob(env, { ...job, status: "complete", sourceModel, releaseTag: expectedTag, completedAt: new Date().toISOString() });
+    if(job.uploadedModel?.uploadId){
+      const uploadPrefix="model-uploads/"+job.uploadedModel.uploadId+"/";
+      try {
+        await Promise.all([...Array(job.uploadedModel.chunkCount).keys()].map(index=>env.BLENDER_KV.delete(uploadPrefix+"chunk-"+String(index).padStart(4,"0"))));
+        await env.BLENDER_KV.delete(uploadPrefix+"meta.json");
+      } catch(cleanupError) { console.warn("Temporary source-model cleanup deferred to expiry",cleanupError); }
+    }
     return json({ ok: true, status: "complete", storage: "github-releases" });
   } catch (error) {
     console.error("Could not finalize GitHub Release project", error);
@@ -761,15 +879,17 @@ export class BlenderPlanningWorkflow extends WorkflowEntrypoint {
 export default {async fetch(request,env,ctx){const url=new URL(request.url);if(request.method==="OPTIONS")return new Response(null,{status:204,headers:corsHeaders});if(request.method==="GET"&&(url.pathname==="/"||url.pathname==="/playground"))return playground();if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Corner Bot AI API"});
 if(request.method==="GET"&&url.pathname==="/modeling")return modelPage();
 if(request.method==="POST"&&url.pathname==="/v1/3d/search")return searchPublicModels(request);
+if(request.method==="POST"&&url.pathname==="/v1/3d/uploads")return uploadSourceModel(request,env);
 if(request.method==="POST"&&url.pathname==="/v1/3d/jobs")return createBlenderJob(request,env,ctx);
 const jobRoute=url.pathname.match(/^\/v1\/3d\/jobs\/([^/]+)$/);
 if(request.method==="GET"&&jobRoute)return publicJob(request,env,jobRoute[1]);
 const assetRoute=url.pathname.match(/^\/v1\/3d\/projects\/([^/]+)\/(preview|blend|gltf)$/);
 if(request.method==="GET"&&assetRoute)return projectAsset(request,env,assetRoute[1],assetRoute[2]);
-const internalRoute=url.pathname.match(/^\/internal\/blender\/jobs\/([^/]+)\/(scene|result|failed)$/);
+const internalRoute=url.pathname.match(/^\/internal\/blender\/jobs\/([^/]+)\/(scene|result|failed|upload)$/);
 if(internalRoute){
  const jobId=internalRoute[1],action=internalRoute[2];
  if(request.method==="GET"&&action==="scene")return internalScene(request,env,jobId);
+ if(request.method==="GET"&&action==="upload")return internalUploadedModel(request,env,jobId);
  if(request.method==="POST"&&action==="result")return internalResult(request,env,jobId);
  if(request.method==="POST"&&action==="failed")return internalFailed(request,env,jobId);
 }
