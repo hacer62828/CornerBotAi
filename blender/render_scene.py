@@ -1217,10 +1217,6 @@ def import_source_model(filepath, model_format):
             bpy.ops.import_mesh.ply(filepath=filepath)
         else:
             raise RuntimeError("This Blender build does not include the PLY importer.")
-    elif model_format == "dae":
-        if not hasattr(bpy.ops.wm, "collada_import"):
-            raise RuntimeError("This Blender build does not include the COLLADA/DAE importer.")
-        bpy.ops.wm.collada_import(filepath=filepath)
     else:
         raise RuntimeError("Unsupported uploaded model format: ." + model_format)
 
