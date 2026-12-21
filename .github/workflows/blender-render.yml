@@ -59,7 +59,7 @@ jobs:
           meta=scene.get("uploadedModel") or {}
           original_name=str(meta.get("fileName") or "uploaded-model.glb")
           extension=str(meta.get("extension") or Path(original_name).suffix.lstrip(".")).lower()
-          supported={".glb",".gltf",".fbx",".obj",".stl",".ply",".dae"}
+          supported={".glb",".gltf",".fbx",".obj",".stl",".ply"}
           upload=Path("/tmp/cornerbot-user-upload")
           if not upload.is_file() or upload.stat().st_size < 8:
               raise SystemExit("Uploaded model file is missing or empty.")
@@ -86,10 +86,10 @@ jobs:
                       if total > 256*1024*1024:
                           raise SystemExit("Unpacked model bundle exceeds the 256 MiB safety limit.")
                       archive.extract(entry,destination)
-              priorities={".glb":0,".gltf":1,".fbx":2,".obj":3,".stl":4,".ply":5,".dae":6}
+              priorities={".glb":0,".gltf":1,".fbx":2,".obj":3,".stl":4,".ply":5}
               candidates=[path for path in destination.rglob("*") if path.is_file() and path.suffix.lower() in priorities]
               if not candidates:
-                  raise SystemExit("ZIP contains no supported model. Include a GLB, GLTF, FBX, OBJ, STL, PLY, or DAE file.")
+                  raise SystemExit("ZIP contains no supported model. Include a GLB, GLTF, FBX, OBJ, STL, or PLY file.")
               candidates.sort(key=lambda path:(priorities[path.suffix.lower()],-path.stat().st_size))
               model_path=candidates[0]
           elif "."+extension not in supported:
